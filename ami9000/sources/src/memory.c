@@ -1220,7 +1220,8 @@ uae_u16 kickstart_version;
 #define AMI_DBG_PUSHBASE_SIZE_ADDR 0x00FC001Cu // Fake debug base stack arg: section size, pushes entry (long write)
 #define AMI_DBG_EXIT_ADDR         0x00FC0024u // Fake debug exit register: word write 0xDEAD requests debugger exit
 #define AMI_DBG_EXIT_VALUE        0xDEADu
-#define AMI_DBG_START_ADDR         0x00FC0028u // Fake debug start-on-write register
+#define AMI_DBG_PRESENT_ADDR       0x00FC002Cu
+#define AMI_DBG_START_ADDR         0x00FC0028u
 #define AMI_DBG_SETBASE_FIRST_ADDR AMI_DBG_SETBASE_TEXT_ADDR
 #define AMI_DBG_SETBASE_LAST_ADDR  (AMI_DBG_SETBASE_BSS_ADDR + 3u)
 #define AMI_DBG_PUSHBASE_FIRST_ADDR AMI_DBG_PUSHBASE_BASE_ADDR
@@ -1246,7 +1247,8 @@ void e9k_debug_set_debug_base(uae_u32 section, uae_u32 base);
 void e9k_debug_push_debug_base(uae_u32 section, uae_u32 base, uae_u32 size);
 void e9k_debug_add_breakpoint_fromPeripheral(uae_u32 addr);
 void e9k_debug_exit_fromPeripheral(void);
-void e9k_debug_smoke_start_fromPeripheral(void);
+void e9k_debug_smoke_control_fromPeripheral(int enabled);
+void e9k_debug_present_fromPeripheral(unsigned flags);
 void e9k_debug_profile_start_fromPeripheral(void);
 #if E9K_HACK_CHECKPOINTS
 void e9k_debug_checkpoint_write(uae_u8 index);
@@ -1370,12 +1372,12 @@ ami_dbg_exit_write_word(uaecptr addr24, uae_u32 value)
 }
 
 static int
-ami_dbg_start_write(uaecptr addr24)
+ami_dbg_start_write(uaecptr addr24, uae_u32 value)
 {
 	if (addr24 < AMI_DBG_START_ADDR || addr24 > (AMI_DBG_START_ADDR + 3u)) {
 		return 0;
 	}
-	e9k_debug_smoke_start_fromPeripheral();
+	e9k_debug_smoke_control_fromPeripheral(value != 0);
 	e9k_debug_profile_start_fromPeripheral();
 	return 1;
 }
@@ -1604,7 +1606,11 @@ static void REGPARAM2 kickmem_lput (uaecptr addr, uae_u32 b)
 	if (addr24 >= AMI_DBG_EXIT_ADDR && addr24 <= (AMI_DBG_EXIT_ADDR + 3u)) {
 		return;
 	}
-	if (ami_dbg_start_write(addr24)) {
+	if (addr24 == AMI_DBG_PRESENT_ADDR) {
+		e9k_debug_present_fromPeripheral(b);
+		return;
+	}
+	if (ami_dbg_start_write(addr24, b)) {
 		return;
 	}
 	if (addr24 == AMI_DBG_SETBASE_TEXT_ADDR) {
@@ -1697,7 +1703,11 @@ static void REGPARAM2 kickmem_wput (uaecptr addr, uae_u32 b)
 	if (ami_dbg_exit_write_word(addr24, b)) {
 		return;
 	}
-	if (ami_dbg_start_write(addr24)) {
+	if (addr24 == AMI_DBG_PRESENT_ADDR) {
+		e9k_debug_present_fromPeripheral(b);
+		return;
+	}
+	if (ami_dbg_start_write(addr24, b)) {
 		return;
 	}
 #if E9K_HACK_CHECKPOINTS
@@ -1748,7 +1758,11 @@ static void REGPARAM2 kickmem_bput (uaecptr addr, uae_u32 b)
 	if (addr24 >= AMI_DBG_EXIT_ADDR && addr24 <= (AMI_DBG_EXIT_ADDR + 3u)) {
 		return;
 	}
-	if (ami_dbg_start_write(addr24)) {
+	if (addr24 == AMI_DBG_PRESENT_ADDR) {
+		e9k_debug_present_fromPeripheral(b);
+		return;
+	}
+	if (ami_dbg_start_write(addr24, b)) {
 		return;
 	}
 #if E9K_HACK_CHECKPOINTS
@@ -1838,7 +1852,11 @@ static void REGPARAM2 extendedkickmem_lput (uaecptr addr, uae_u32 b)
 	if (addr24 >= AMI_DBG_EXIT_ADDR && addr24 <= (AMI_DBG_EXIT_ADDR + 3u)) {
 		return;
 	}
-	if (ami_dbg_start_write(addr24)) {
+	if (addr24 == AMI_DBG_PRESENT_ADDR) {
+		e9k_debug_present_fromPeripheral(b);
+		return;
+	}
+	if (ami_dbg_start_write(addr24, b)) {
 		return;
 	}
 	if (addr24 == AMI_DBG_SETBREAK_ADDR) {
@@ -1895,7 +1913,11 @@ static void REGPARAM2 extendedkickmem_wput (uaecptr addr, uae_u32 b)
 	if (ami_dbg_exit_write_word(addr24, b)) {
 		return;
 	}
-	if (ami_dbg_start_write(addr24)) {
+	if (addr24 == AMI_DBG_PRESENT_ADDR) {
+		e9k_debug_present_fromPeripheral(b);
+		return;
+	}
+	if (ami_dbg_start_write(addr24, b)) {
 		return;
 	}
 #if E9K_HACK_CHECKPOINTS
@@ -1931,7 +1953,11 @@ static void REGPARAM2 extendedkickmem_bput (uaecptr addr, uae_u32 b)
 	if (addr24 >= AMI_DBG_EXIT_ADDR && addr24 <= (AMI_DBG_EXIT_ADDR + 3u)) {
 		return;
 	}
-	if (ami_dbg_start_write(addr24)) {
+	if (addr24 == AMI_DBG_PRESENT_ADDR) {
+		e9k_debug_present_fromPeripheral(b);
+		return;
+	}
+	if (ami_dbg_start_write(addr24, b)) {
 		return;
 	}
 #if E9K_HACK_CHECKPOINTS

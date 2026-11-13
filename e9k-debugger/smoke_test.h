@@ -18,6 +18,20 @@ typedef enum smoke_test_mode {
     SMOKE_TEST_MODE_REMAKE = 3
 } smoke_test_mode_t;
 
+#define SMOKE_TEST_MAX_IGNORE_RANGES 64
+
+typedef struct smoke_test_range
+{
+    int start;
+    int end;
+} smoke_test_range_t;
+
+typedef struct smoke_test_ranges
+{
+    smoke_test_range_t ranges[SMOKE_TEST_MAX_IGNORE_RANGES];
+    int count;
+} smoke_test_ranges_t;
+
 struct e9k_debugger;
 
 void
@@ -56,6 +70,15 @@ smoke_test_hasStarted(void);
 int
 smoke_test_startFromFrame(uint64_t frame);
 
+void
+smoke_test_setCaptureEnabled(int enabled, uint64_t frame);
+
+void
+smoke_test_onPresent(uint64_t frame, int skipNextVideo, unsigned flags);
+
+void
+smoke_test_presentUnavailable(void);
+
 int
 smoke_test_getRecordPath(char *out, size_t cap);
 
@@ -72,7 +95,7 @@ void
 smoke_test_cleanup(void);
 
 int
-smoke_test_captureFrame(uint64_t frame);
+smoke_test_captureFrame(uint64_t frame, int videoAvailable);
 
 int
 smoke_test_finishScreenCompare(void);
@@ -85,3 +108,6 @@ smoke_test_captureAudio(const int16_t *data, size_t frames);
 
 int
 smoke_test_finishAudioCompare(void);
+
+void
+smoke_test_captureDiskRead(const char *line, uint64_t frame);

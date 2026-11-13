@@ -367,7 +367,10 @@ bool
 libretro_host_amiga_setDebugExitCallback(void (*cb)(void));
 
 bool
-libretro_host_amiga_setDebugSmokeStartCallback(void (*cb)(void));
+libretro_host_amiga_setDebugPresentCallback(void (*cb)(int skipNextVideo, unsigned flags));
+
+bool
+libretro_host_amiga_setDebugSmokeControlCallback(void (*cb)(int enabled));
 
 bool
 libretro_host_amiga_setDebugProfileStartCallback(void (*cb)(void));

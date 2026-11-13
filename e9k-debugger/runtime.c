@@ -32,6 +32,54 @@
 static void
 runtime_executeNextFrame(void);
 
+static void
+runtime_drainDebugText(void)
+{
+    static char dbgLine[1024];
+    static size_t dbgLineLen = 0;
+    char buf[256];
+    size_t n = 0;
+    while ((n = libretro_host_debugTextRead(buf, sizeof(buf))) > 0) {
+        int stdoutNeedsFlush = 0;
+        for (size_t i = 0; i < n; ++i) {
+            char c = buf[i];
+            if (c == '\r') {
+                continue;
+            }
+            if (debugger.opts.redirectStdout) {
+                fputc(c, stdout);
+                stdoutNeedsFlush = 1;
+                if (c == '\n') {
+                    fflush(stdout);
+                    stdoutNeedsFlush = 0;
+                }
+            }
+            if (c == '\n') {
+                dbgLine[dbgLineLen] = '\0';
+                if (dbgLineLen > 0) {
+                    linebuf_push(&debugger.console, dbgLine);
+                }
+                smoke_test_captureDiskRead(dbgLine, debugger.frameCounter);
+                dbgLineLen = 0;
+                continue;
+            }
+            if (dbgLineLen + 1 < sizeof(dbgLine)) {
+                dbgLine[dbgLineLen++] = c;
+            } else {
+                dbgLine[dbgLineLen] = '\0';
+                if (dbgLineLen > 0) {
+                    linebuf_push(&debugger.console, dbgLine);
+                }
+                dbgLineLen = 0;
+            }
+        }
+        if (stdoutNeedsFlush) {
+            fflush(stdout);
+        }
+    }
+}
+
+
 static const char *
 runtime_watchAccessSourceName(uint32_t accessSource)
 {
@@ -67,20 +115,11 @@ runtime_markSmokeTestFailed(void)
     debugger.smokeTestExitCode = 1;
 }
 
-void
-runtime_onVblank(void *user)
+static void
+runtime_captureSmokeFrame(int videoAvailable)
 {
-    (void)user;
-    if (state_buffer_isPaused()) {
-        return;
-    }
-    target->onVblank();
-    if (debugger.suppressVblankFrameCounter) {
-        return;
-    }
-    debugger.frameCounter++;
     if (!debugger.smokeTestFailed && !debugger.smokeTestCompleted) {
-        int smokeResult = smoke_test_captureFrame(debugger.frameCounter);
+        int smokeResult = smoke_test_captureFrame(debugger.frameCounter, videoAvailable);
         if (smokeResult == 1) {
             runtime_markSmokeTestFailed();
         } else if (smokeResult == 2) {
@@ -96,6 +135,32 @@ runtime_onVblank(void *user)
 }
 
 void
+runtime_onVblank(void *user)
+{
+    (void)user;
+    if (state_buffer_isPaused()) {
+        return;
+    }
+    target->onVblank();
+    if (debugger.suppressVblankFrameCounter) {
+        return;
+    }
+    debugger.frameCounter++;
+    if (!debugger.smokeTestOnPresent) {
+        runtime_captureSmokeFrame(1);
+    }
+}
+
+void
+runtime_onVideoFrame(int videoAvailable)
+{
+    if (debugger.smokeTestOnPresent && !state_buffer_isPaused() &&
+        !debugger.suppressVblankFrameCounter) {
+        runtime_captureSmokeFrame(videoAvailable);
+    }
+}
+
+void
 runtime_executeFrame(debugger_run_mode_t mode, int restoreFrame)
 {
     (void)restoreFrame;
@@ -107,6 +172,9 @@ runtime_executeFrame(debugger_run_mode_t mode, int restoreFrame)
         state_buffer_restoreFrameNo(restoreFrame);
     }
     _libretro_host_runOnce();
+    if (debugger.smokeDiskFramesPath[0]) {
+        runtime_drainDebugText();
+    }
 }
 
 int
@@ -200,8 +268,6 @@ void
 runtime_runLoop(void)
 {
     SDL_StartTextInput();
-    static char dbg_line[1024];
-    static size_t dbg_line_len = 0;
     while (1) {
         if (e9ui->transition.inTransition < 0) {
             e9ui->transition.inTransition += 5;
@@ -340,53 +406,16 @@ runtime_runLoop(void)
                     }
                 }
             }
-            {
-                char buf[256];
-                size_t n = 0;
-                while ((n = libretro_host_debugTextRead(buf, sizeof(buf))) > 0) {
-                    int stdoutNeedsFlush = 0;
-                    for (size_t i = 0; i < n; ++i) {
-                        char c = buf[i];
-                        if (c == '\r') {
-                            continue;
-                        }
-                        if (debugger.opts.redirectStdout) {
-                            fputc(c, stdout);
-                            stdoutNeedsFlush = 1;
-                            if (c == '\n') {
-                                fflush(stdout);
-                                stdoutNeedsFlush = 0;
-                            }
-                        }
-                        if (c == '\n') {
-                            dbg_line[dbg_line_len] = '\0';
-                            if (dbg_line_len > 0) {
-                                linebuf_push(&debugger.console, dbg_line);
-                            }
-                            dbg_line_len = 0;
-                            continue;
-                        }
-                        if (dbg_line_len + 1 < sizeof(dbg_line)) {
-                            dbg_line[dbg_line_len++] = c;
-                        } else {
-                            dbg_line[dbg_line_len] = '\0';
-                            if (dbg_line_len > 0) {
-                                linebuf_push(&debugger.console, dbg_line);
-                            }
-                            dbg_line_len = 0;
-                        }
-                    }
-                    if (stdoutNeedsFlush) {
-                        fflush(stdout);
-                    }
-                }
-            }
+            runtime_drainDebugText();
         }
         profile_drainStream();
-        ui_updateSourceTitle();
-        ui_updateWindowTitle();
-        e9ui_renderFrame();
-        aux_window_render();
+        if (!(debugger.cliPerf && debugger.cliHeadless) && !(debugger.cliHeadless && debugger.smokeTestNoInput &&
+              debugger.smokeTestMode == SMOKE_TEST_MODE_COMPARE)) {
+            ui_updateSourceTitle();
+            ui_updateWindowTitle();
+            e9ui_renderFrame();
+            aux_window_render();
+        }
         if (debugger.smokeTestCompleted) {
             break;
         }

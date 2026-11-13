@@ -270,13 +270,21 @@ e9k_debug_set_debug_breakpoint_callback(void (*cb)(uint32_t addr));
 void
 e9k_debug_set_debug_exit_callback(void (*cb)(void));
 
-// Optional host callback invoked when the target requests smoke-test start via a fake debug peripheral.
 void
-e9k_debug_set_debug_smoke_start_callback(void (*cb)(void));
+e9k_debug_set_debug_smoke_control_callback(void (*cb)(int enabled));
 
 // Optional host callback invoked when the target requests profile start via a fake debug peripheral.
 void
 e9k_debug_set_debug_profile_start_callback(void (*cb)(void));
+
+void
+e9k_debug_set_debug_present_callback(void (*cb)(void));
+
+void
+e9k_debug_set_debug_present_timing_callback(void (*cb)(int skipNextVideo));
+
+void
+e9k_debug_set_debug_present_metadata_callback(void (*cb)(int skipNextVideo, unsigned flags));
 
 // Debug arguments exposed to the target via fake read-only debug peripherals.
 void

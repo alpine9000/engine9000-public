@@ -1204,9 +1204,15 @@ target_amiga_onDebugExitFromCore(void)
 }
 
 static void
-target_amiga_onDebugSmokeStartFromCore(void)
+target_amiga_onDebugPresentFromCore(int skipNextVideo, unsigned flags)
 {
-    smoke_test_startFromFrame(debugger.frameCounter);
+    smoke_test_onPresent(debugger.frameCounter, skipNextVideo, flags);
+}
+
+static void
+target_amiga_onDebugSmokeControlFromCore(int enabled)
+{
+    smoke_test_setCaptureEnabled(enabled, debugger.frameCounter);
 }
 
 static void
@@ -1267,8 +1273,11 @@ target_amiga_validateAPI(void)
   if (!libretro_host_amiga_setDebugExitCallback(target_amiga_onDebugExitFromCore)) {
     debug_error("exit: core does not expose e9k_debug_set_debug_exit_callback");
   }
-  if (!libretro_host_amiga_setDebugSmokeStartCallback(target_amiga_onDebugSmokeStartFromCore)) {
-    debug_error("smoke_start: core does not expose e9k_debug_set_debug_smoke_start_callback");
+  if (!libretro_host_amiga_setDebugPresentCallback(target_amiga_onDebugPresentFromCore) && debugger.smokeTestOnPresent) {
+    smoke_test_presentUnavailable();
+  }
+  if (!libretro_host_amiga_setDebugSmokeControlCallback(target_amiga_onDebugSmokeControlFromCore)) {
+    debug_error("smoke_control: core does not expose e9k_debug_set_debug_smoke_control_callback");
   }
   if (!libretro_host_amiga_setDebugProfileStartCallback(target_amiga_onDebugProfileStartFromCore)) {
     debug_error("profile_start: core does not expose e9k_debug_set_debug_profile_start_callback");

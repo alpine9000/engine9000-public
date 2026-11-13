@@ -781,6 +781,7 @@ debugger_ctor(void)
   debugger.cliStartFullscreen = 0;
   debugger.cliDisableGlComposite = 0;
   debugger.cliHeadless = 0;
+  debugger.cliPerf = 0;
   debugger.cliWarp = 0;
   debugger.cliAudioVolume = -1;
   debugger.cliResetCfg = 0;
@@ -985,10 +986,10 @@ debugger_main(int argc, char **argv)
   runtime_runLoop();
   int uiTestExit = ui_test_getExitCode();
   int smokeExit = smoke_test_getExitCode(&debugger);
+  smoke_test_cleanup();
   debugger_cleanup();
   input_record_shutdown();
   ui_test_shutdown();
-  smoke_test_cleanup();
   if (uiTestExit >= 0) {
     return uiTestExit;
   }

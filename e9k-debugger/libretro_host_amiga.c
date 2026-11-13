@@ -149,16 +149,30 @@ libretro_host_amiga_setDebugExitCallback(void (*cb)(void))
 }
 
 bool
-libretro_host_amiga_setDebugSmokeStartCallback(void (*cb)(void))
+libretro_host_amiga_setDebugPresentCallback(void (*cb)(int skipNextVideo, unsigned flags))
 {
-    if (!libretro_host.setAmigaDebugSmokeStartCallback) {
-        libretro_host.setAmigaDebugSmokeStartCallback = (e9k_debug_set_smoke_start_callback_fn_t)
-            libretro_host_loadSymbol("e9k_debug_set_debug_smoke_start_callback");
+    if (!libretro_host.setAmigaDebugPresentCallback) {
+        libretro_host.setAmigaDebugPresentCallback = (e9k_debug_set_present_metadata_callback_fn_t)
+            libretro_host_loadSymbol("e9k_debug_set_debug_present_metadata_callback");
     }
-    if (!libretro_host.setAmigaDebugSmokeStartCallback) {
+    if (!libretro_host.setAmigaDebugPresentCallback) {
         return false;
     }
-    libretro_host.setAmigaDebugSmokeStartCallback(cb);
+    libretro_host.setAmigaDebugPresentCallback(cb);
+    return true;
+}
+
+bool
+libretro_host_amiga_setDebugSmokeControlCallback(void (*cb)(int enabled))
+{
+    if (!libretro_host.setAmigaDebugSmokeControlCallback) {
+        libretro_host.setAmigaDebugSmokeControlCallback = (e9k_debug_set_smoke_control_callback_fn_t)
+            libretro_host_loadSymbol("e9k_debug_set_debug_smoke_control_callback");
+    }
+    if (!libretro_host.setAmigaDebugSmokeControlCallback) {
+        return false;
+    }
+    libretro_host.setAmigaDebugSmokeControlCallback(cb);
     return true;
 }
 

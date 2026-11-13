@@ -114,6 +114,41 @@ cli_setError(const char *message)
 }
 
 static int
+cli_parseSmokeIgnoreRanges(const char *value, smoke_test_ranges_t *ranges)
+{
+    smoke_test_ranges_t parsed = *ranges;
+    do {
+        char *end = NULL;
+        errno = 0;
+        long start = strtol(value, &end, 10);
+        if (errno != 0 || end == value || *end != ',' || start < 0 || start > INT_MAX) {
+            cli_setError("smoke ignore ranges: expected START,END[,START,END...] with 0 <= START <= END <= INT_MAX");
+            return 0;
+        }
+        const char *endValue = end + 1;
+        errno = 0;
+        long finish = strtol(endValue, &end, 10);
+        if (errno != 0 || end == endValue || (*end != '\0' && *end != ',') || finish < start || finish > INT_MAX) {
+            cli_setError("smoke ignore ranges: expected START,END[,START,END...] with 0 <= START <= END <= INT_MAX");
+            return 0;
+        }
+        if (parsed.count >= SMOKE_TEST_MAX_IGNORE_RANGES) {
+            cli_setError("smoke ignore ranges: maximum is 64 ranges per axis");
+            return 0;
+        }
+        parsed.ranges[parsed.count].start = (int)start;
+        parsed.ranges[parsed.count].end = (int)finish;
+        parsed.count++;
+        if (*end == '\0') {
+            break;
+        }
+        value = end + 1;
+    } while (1);
+    *ranges = parsed;
+    return 1;
+}
+
+static int
 cli_parseUint32(const char *value, uint32_t *out)
 {
     if (!value || !*value || !out) {
@@ -673,6 +708,18 @@ cli_parseArgs(int argc, char **argv)
             debugger.smokeTestMode = SMOKE_TEST_MODE_REMAKE;
             continue;
         }
+        if (strcmp(argv[i], "--smoke-disk-frames") == 0) {
+            if (i + 1 >= argc || !argv[i + 1][0]) {
+                cli_setError("smoke-disk-frames: missing folder path");
+                return;
+            }
+            cli_copyPath(debugger.smokeDiskFramesPath, sizeof(debugger.smokeDiskFramesPath), argv[++i]);
+            continue;
+        }
+        if (strcmp(argv[i], "--smoke-on-present") == 0) {
+            debugger.smokeTestOnPresent = 1;
+            continue;
+        }
         if (strcmp(argv[i], "--smoke-start-on-write") == 0) {
             debugger.smokeTestStartOnWrite = 1;
             continue;
@@ -702,8 +749,44 @@ cli_parseArgs(int argc, char **argv)
             }
             continue;
         }
+        if (strcmp(argv[i], "--smoke-no-input") == 0) {
+            debugger.smokeTestNoInput = 1;
+            continue;
+        }
         if (strcmp(argv[i], "--smoke-no-audio") == 0) {
             debugger.smokeTestNoAudio = 1;
+            continue;
+        }
+        if (strcmp(argv[i], "--smoke-ignore-rows") == 0) {
+            if (i + 1 >= argc) {
+                cli_setError("smoke-ignore-rows: missing START,END");
+                return;
+            }
+            if (!cli_parseSmokeIgnoreRanges(argv[++i], &debugger.smokeTestIgnoreRows)) {
+                return;
+            }
+            continue;
+        }
+        if (strncmp(argv[i], "--smoke-ignore-rows=", sizeof("--smoke-ignore-rows=") - 1) == 0) {
+            if (!cli_parseSmokeIgnoreRanges(argv[i] + sizeof("--smoke-ignore-rows=") - 1, &debugger.smokeTestIgnoreRows)) {
+                return;
+            }
+            continue;
+        }
+        if (strcmp(argv[i], "--smoke-ignore-columns") == 0) {
+            if (i + 1 >= argc) {
+                cli_setError("smoke-ignore-columns: missing START,END");
+                return;
+            }
+            if (!cli_parseSmokeIgnoreRanges(argv[++i], &debugger.smokeTestIgnoreColumns)) {
+                return;
+            }
+            continue;
+        }
+        if (strncmp(argv[i], "--smoke-ignore-columns=", sizeof("--smoke-ignore-columns=") - 1) == 0) {
+            if (!cli_parseSmokeIgnoreRanges(argv[i] + sizeof("--smoke-ignore-columns=") - 1, &debugger.smokeTestIgnoreColumns)) {
+                return;
+            }
             continue;
         }
         if (strcmp(argv[i], "--smoke-threshold") == 0) {
@@ -876,6 +959,13 @@ cli_parseArgs(int argc, char **argv)
             return;
 #endif
         }
+        if (strcmp(argv[i], "--perf") == 0) {
+            debugger.cliPerf = 1;
+            debugger.cliWarp = 1;
+            debugger.cliDisableRollingRecord = 1;
+            debugger.cliDisableGlComposite = 1;
+            continue;
+        }
         if (strcmp(argv[i], "--headless") == 0) {
             cli_restartHeadless = 1;
             debugger.cliHeadless = 1;
@@ -944,9 +1034,15 @@ cli_printUsage(const char *argv0)
     printf("  --make-smoke PATH            Save frames and inputs to a folder\n");
     printf("  --remake-smoke PATH          Replay inputs and regenerate smoke frames\n");
     printf("  --smoke-test PATH            Replay inputs and compare frames\n");
-    printf("  --smoke-start-on-write       Start smoke capture after Amiga debug write\n");
+    printf("  --smoke-start-on-write       Start smoke capture paused until nonzero Amiga debug write\n");
+    printf("  --smoke-disk-frames PATH     Save diagnostic screens for Disk layout messages to an existing folder\n");
+    printf("  --smoke-on-present           Compare full scanouts marked by Amiga writes to 0xFC002C (requires --smoke-no-audio)\n");
     printf("  --profile-start-on-write     Start profiling after Amiga debug write\n");
     printf("  --smoke-threshold N          Fail after N smoke screen mismatches\n");
+    printf("  --smoke-ignore-rows START,END[,START,END...] Ignore pixel rows (zero-based, inclusive)\n");
+    printf("  --smoke-ignore-columns START,END[,START,END...] Ignore pixel columns (zero-based, inclusive)\n");
+    printf("                              Ignore ranges append on repeat; max 64 per axis\n");
+    printf("  --smoke-no-input             No input recording/playback; finish on target exit (requires --smoke-on-present)\n");
     printf("  --smoke-no-audio             Skip smoke-test audio checks\n");
     printf("  --debug-arg VALUE            Set Amiga debug arg register (repeat up to 10)\n");
     printf("  --smoke-open                 Open montage on smoke-test failure\n");
@@ -954,6 +1050,7 @@ cli_printUsage(const char *argv0)
     printf("  --remake-test PATH           Replay events and regenerate UI test frames\n");
     printf("  --test PATH                  Replay inputs and compare UI test frames\n");
     printf("  --test-auto-open-fail        Open montage on UI test failure\n");
+    printf("  --perf                       Run at warp without image tests; --headless also skips video\n");
     printf("  --headless                   Hide main window (useful for --smoke-test/--test)\n");
     printf("  --warp                       Start in speed multiplier mode\n");
     printf("  --fullscreen                 Start in UI fullscreen mode (ESC toggle)\n");

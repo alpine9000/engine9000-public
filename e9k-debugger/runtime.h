@@ -24,3 +24,6 @@ runtime_resetFrameTiming(void);
 
 void
 runtime_runLoop(void);
+
+void
+runtime_onVideoFrame(int videoAvailable);

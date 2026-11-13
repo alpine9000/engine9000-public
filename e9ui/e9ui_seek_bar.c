@@ -15,7 +15,9 @@
 
 #include "e9ui_seek_bar.h"
 #include "alloc.h"
+#ifndef E9UI_NO_STATE_BUFFER
 #include "state_buffer.h"
+#endif
 #include "e9ui_text_cache.h"
 
 typedef struct e9ui_seek_bar_state {
@@ -27,6 +29,7 @@ typedef struct e9ui_seek_bar_state {
     int margin_bottom;
     int height;
     int hover_margin;
+    int tooltipDisabled;
     float tooltip_scale;
     float tooltip_offset;
     e9ui_seek_bar_change_cb_t cb;
@@ -241,7 +244,7 @@ e9ui_seek_bar_render(e9ui_component_t *self, e9ui_context_t *ctx)
     SDL_SetRenderDrawColor(r, 250, 250, 250, 255);
     SDL_RenderFillRect(r, &knob);
 
-    if (st->dragging) {
+    if (st->dragging && !st->tooltipDisabled) {
         char tip[128];
         tip[0] = '\0';
         if (st->tooltip_cb) {
@@ -254,6 +257,7 @@ e9ui_seek_bar_render(e9ui_component_t *self, e9ui_context_t *ctx)
                 const char *unit = st->tooltip_unit ? st->tooltip_unit : "";
                 snprintf(tip, sizeof(tip), "%s%.2f%s", prefix, value, unit);
             } else {
+#ifndef E9UI_NO_STATE_BUFFER
                 size_t count = state_buffer_getCount();
                 uint64_t frame_no = 0;
                 if (count > 0) {
@@ -263,6 +267,9 @@ e9ui_seek_bar_render(e9ui_component_t *self, e9ui_context_t *ctx)
                     }
                 }
                 snprintf(tip, sizeof(tip), "Frame %llu", (unsigned long long)frame_no);
+#else
+                snprintf(tip, sizeof(tip), "%.0f%%", st->percent * 100.0f);
+#endif
             }
         }
         TTF_Font *font = ctx->font;
@@ -495,4 +502,11 @@ e9ui_seek_bar_layoutInParent(e9ui_component_t *comp, e9ui_context_t *ctx, e9ui_r
     comp->bounds.w = w;
     comp->bounds.h = height;
     comp->bounds.y = parent.y + parent.h - bottom - height;
+}
+
+void
+e9ui_seek_bar_setTooltipEnabled(e9ui_component_t *comp, int enabled)
+{
+    e9ui_seek_bar_state_t *st = (e9ui_seek_bar_state_t*)comp->state;
+    st->tooltipDisabled = !enabled;
 }

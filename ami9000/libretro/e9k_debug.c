@@ -253,7 +253,10 @@ static void (*e9k_debug_setDebugBaseCb)(uint32_t section, uint32_t base) = NULL;
 static void (*e9k_debug_pushDebugBaseCb)(uint32_t section, uint32_t base, uint32_t size) = NULL;
 static void (*e9k_debug_setDebugBreakpointCb)(uint32_t addr) = NULL;
 static void (*e9k_debug_setDebugExitCb)(void) = NULL;
-static void (*e9k_debug_setDebugSmokeStartCb)(void) = NULL;
+static void (*e9k_debug_setDebugSmokeControlCb)(int enabled) = NULL;
+static void (*e9k_debug_presentCb)(void) = NULL;
+static void (*e9k_debug_presentTimingCb)(int skipNextVideo) = NULL;
+static void (*e9k_debug_presentMetadataCb)(int skipNextVideo, unsigned flags) = NULL;
 static void (*e9k_debug_setDebugProfileStartCb)(void) = NULL;
 static uint32_t e9k_debug_debugArgs[10];
 
@@ -1532,9 +1535,9 @@ e9k_debug_set_debug_exit_callback(void (*cb)(void))
 }
 
 E9K_DEBUG_EXPORT void
-e9k_debug_set_debug_smoke_start_callback(void (*cb)(void))
+e9k_debug_set_debug_smoke_control_callback(void (*cb)(int enabled))
 {
-	e9k_debug_setDebugSmokeStartCb = cb;
+	e9k_debug_setDebugSmokeControlCb = cb;
 }
 
 E9K_DEBUG_EXPORT void
@@ -1716,11 +1719,46 @@ e9k_debug_exit_fromPeripheral(void)
 	}
 }
 
-void
-e9k_debug_smoke_start_fromPeripheral(void)
+E9K_DEBUG_EXPORT void
+e9k_debug_set_debug_present_callback(void (*cb)(void))
 {
-	if (e9k_debug_setDebugSmokeStartCb) {
-		e9k_debug_setDebugSmokeStartCb();
+	e9k_debug_presentCb = cb;
+}
+
+E9K_DEBUG_EXPORT void
+e9k_debug_set_debug_present_timing_callback(void (*cb)(int skipNextVideo))
+{
+	e9k_debug_presentTimingCb = cb;
+}
+
+E9K_DEBUG_EXPORT void
+e9k_debug_set_debug_present_metadata_callback(void (*cb)(int skipNextVideo, unsigned flags))
+{
+	e9k_debug_presentMetadataCb = cb;
+}
+
+void
+e9k_debug_present_fromPeripheral(unsigned flags)
+{
+	if (e9k_debug_presentTimingCb || e9k_debug_presentMetadataCb) {
+		int skipNextVideo = libretro_frame_end || vpos <= maxvpos_display_vsync + 1 || vpos >= minfirstline;
+		if (e9k_debug_presentMetadataCb) {
+			e9k_debug_presentMetadataCb(skipNextVideo, flags);
+		}
+		if (e9k_debug_presentTimingCb) {
+			e9k_debug_presentTimingCb(skipNextVideo);
+		}
+	}
+	if (e9k_debug_presentCb) {
+		e9k_debug_presentCb();
+	}
+}
+
+void
+e9k_debug_smoke_control_fromPeripheral(int enabled)
+{
+	if (e9k_debug_setDebugSmokeControlCb) {
+		e9k_debug_setDebugSmokeControlCb(enabled);
 	}
 }
 

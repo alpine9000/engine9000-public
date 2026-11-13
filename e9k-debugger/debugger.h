@@ -18,6 +18,7 @@
 #include "linebuf.h"
 #include "machine.h"
 #include "target.h"
+#include "smoke_test.h"
 
 #define countof(x) (sizeof(x) / sizeof(x[0]))
 
@@ -123,14 +124,19 @@ typedef struct e9k_debugger {
     char recordPath[PATH_MAX];
     char playbackPath[PATH_MAX];
     char smokeTestPath[PATH_MAX];
+    char smokeDiskFramesPath[PATH_MAX];
     int smokeTestMode;
     int smokeTestCompleted;
     int smokeTestFailed;
     int smokeTestExitCode;
     int smokeTestOpenOnFail;
     int smokeTestStartOnWrite;
+    int smokeTestOnPresent;
     int smokeTestThreshold;
+    smoke_test_ranges_t smokeTestIgnoreRows;
+    smoke_test_ranges_t smokeTestIgnoreColumns;
     int smokeTestNoAudio;
+    int smokeTestNoInput;
     int profileStartOnWrite;
     uint32_t debugArgs[10];
     int debugArgCount;
@@ -141,6 +147,7 @@ typedef struct e9k_debugger {
     int cliStartFullscreen;
     int cliDisableGlComposite;
     int cliHeadless;
+    int cliPerf;
     int cliWarp;
     int cliAudioVolume;
     int cliResetCfg;

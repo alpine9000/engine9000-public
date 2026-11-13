@@ -9,6 +9,7 @@
 #include "e9ui.h"
 
 #include <stdio.h>
+#include <errno.h>
 #include <sys/stat.h>
 
 #include "platform.h"
@@ -42,6 +43,25 @@ e9ui_fileselect_pathValid(const e9ui_fileselect_state_t *st)
         return 0;
     }
     struct stat sb;
+    if (st->mode == E9UI_FILESELECT_NEW_PATH) {
+        if (stat(path, &sb) == 0 || errno != ENOENT) {
+            return 0;
+        }
+        char *parent = alloc_strdup(path);
+        char *slash = strrchr(parent, '/');
+#ifdef _WIN32
+        char *backslash = strrchr(parent, '\\');
+        if (backslash && (!slash || backslash > slash)) {
+            slash = backslash;
+        }
+#endif
+        if (slash) {
+            slash[slash == parent ? 1 : 0] = '\0';
+        }
+        int valid = stat(slash ? parent : ".", &sb) == 0 && S_ISDIR(sb.st_mode);
+        alloc_free(parent);
+        return valid;
+    }
     if (stat(path, &sb) != 0) {
         return 0;
     }
@@ -280,6 +300,9 @@ e9ui_fileselect_openDialog(e9ui_context_t *ctx, void *user)
            start ? start : "");
     if (st->mode == E9UI_FILESELECT_FOLDER) {
         result = platform_selectFolderDialog(title, start);
+    } else if (st->mode == E9UI_FILESELECT_NEW_PATH) {
+        result = platform_saveFileDialog(title, e9ui_textbox_getText(st->textbox),
+                                         st->extensionCount, (const char * const *)st->extensions, NULL);
     } else {
         result = platform_openFileDialog(title,
                                          start,

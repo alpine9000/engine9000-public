@@ -33,3 +33,6 @@ void e9ui_seek_bar_setTooltipCallback(e9ui_component_t *comp, e9ui_seek_bar_tool
 
 void e9ui_seek_bar_layoutInParent(e9ui_component_t *comp, e9ui_context_t *ctx, e9ui_rect_t parent);
 
+
+void
+e9ui_seek_bar_setTooltipEnabled(e9ui_component_t *comp, int enabled);

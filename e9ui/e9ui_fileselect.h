@@ -14,6 +14,7 @@
 typedef enum {
     E9UI_FILESELECT_FILE = 0,
     E9UI_FILESELECT_FOLDER = 1,
+    E9UI_FILESELECT_NEW_PATH = 2,
 } e9ui_fileselect_mode_t;
 
 typedef void (*e9ui_fileselect_change_cb_t)(e9ui_context_t *ctx, e9ui_component_t *comp,

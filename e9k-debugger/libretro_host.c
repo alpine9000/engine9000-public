@@ -26,6 +26,7 @@
 #include "alloc.h"
 #include "machine.h"
 #include "smoke_test.h"
+#include "runtime.h"
 #include "state_wrap.h"
 #include "libretro_host_internal.h"
 
@@ -1194,7 +1195,13 @@ libretro_host_openAudio(void)
 static void
 libretro_host_videoCallback(const void *data, unsigned width, unsigned height, size_t pitch)
 {
+    if (debugger.cliPerf && debugger.cliHeadless) {
+        ++libretro_host.videoFrameCount;
+        runtime_onVideoFrame(1);
+        return;
+    }
     if (!data || !width || !height) {
+        runtime_onVideoFrame(0);
         return;
     }
     unsigned frameIndex = ++libretro_host.videoFrameCount;
@@ -1265,6 +1272,7 @@ libretro_host_videoCallback(const void *data, unsigned width, unsigned height, s
                                               height,
                                               libretro_host.framePitch,
                                               frameIndex);
+        runtime_onVideoFrame(1);
         return;
     }
 
@@ -1282,7 +1290,11 @@ libretro_host_videoCallback(const void *data, unsigned width, unsigned height, s
         countDistinctColors = libretro_host_estimateFpsBeginDistinctColorCount((size_t)width * (size_t)height);
     }
     memcpy(libretro_host.frameData, data, needed);
-    if (libretro_host.pixelFormat == RETRO_PIXEL_FORMAT_XRGB8888 && bytesPerPixel == 4) {
+    int rgbOnlySmoke = debugger.cliHeadless && debugger.smokeTestNoInput &&
+                       debugger.smokeTestMode == SMOKE_TEST_MODE_COMPARE &&
+                       !libretro_host.estimateFpsEnabled;
+    if (libretro_host.pixelFormat == RETRO_PIXEL_FORMAT_XRGB8888 && bytesPerPixel == 4 &&
+        !rgbOnlySmoke) {
         for (unsigned y = 0; y < height; ++y) {
             uint32_t *row = (uint32_t *)(libretro_host.frameData + (size_t)y * pitch);
             for (unsigned x = 0; x < width; ++x) {
@@ -1302,6 +1314,7 @@ libretro_host_videoCallback(const void *data, unsigned width, unsigned height, s
                                           height,
                                           pitch,
                                           frameIndex);
+    runtime_onVideoFrame(1);
 }
 
 static int16_t

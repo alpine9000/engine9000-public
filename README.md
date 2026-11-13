@@ -112,13 +112,24 @@ NOTE: Testing on Linux/Windows builds has been minimal at this stage.
 - `0xFC001C` - write a long word size of section (commits the section)
 - `0xFC0020` - write checkpoint slot index (`0-63`) for checkpoint profiling
 - `0xFC0024` - write the word `0xDEAD` to this address exits the debugger
-- `0xFC0028` - any write starts a smoke test configured with `--smoke-start-on-write` and/or a profiling session configured with `--profile-start-on-write`; does nothing otherwise
+- `0xFC002C` - mark a new game frame for smoke testing. Write during vertical blank after installing the framebuffer, at most once per emulator frame. See **Cooperative smoke tests** below.
+- `0xFC0028` - write zero to pause smoke capture/comparison, or nonzero to resume. Use `--smoke-start-on-write` to begin paused. Input recording/playback continues while paused. Any write also starts profiling with `--profile-start-on-write`.
 - `0xB7E900` through `0xB7E924` - read-only 32-bit debug argument registers 0-9, set with `--debug-arg VALUE`
 - `0xB7E928` - read-only 32-bit current processor cycle count divided by 4
 - `0xFC0100` - checkpoint description array base (`uint32_t[64]`), write `description_ptr` to `0xFC0100 + index*4`
 - `0xFC0200` - counter name array base (`uint32_t[64]`), write `name_ptr` to `0xFC0200 + index*4` - counters display in status bar
 - `0xFC0300` - counter value array base (`uint32_t[64]`), write `value` to `0xFC0300 + index*4`
 - `0xFCxxxx` debug registers overlay ROM addresses; the `0xB7E900` argument block is mapped as an e9k-only debug peripheral outside ROM and outside the usual Zorro II fast RAM range. Other emulators or real Amiga might crash if you use these.
+
+### Cooperative smoke tests
+
+Use `--smoke-on-present --smoke-no-audio` to compare one complete image per
+frame marked by the game, ignoring extra screen refreshes while that frame is held.
+Image differences or missing/extra frames fail the test.
+
+- Write `1` to `0xFC002C` to mark a frame, or use `5` for on-time and `7` for late frames to log skipped-frame locations.
+- For automated games, add `--smoke-no-input` to skip input recording/playback and run until the game exits. Set an external timeout; do not combine with `--record` or `--playback`.
+- Existing `E9K-PRESENT-2` baselines work; version 1 baselines must be recorded again.
 
 ### Profiling Features
 
@@ -693,6 +704,7 @@ Run `e9k-debugger --help` for the full list. The current options include:
 - `--window-size WxH`
 - `--record PATH`, `--playback PATH`
 - `--make-smoke PATH`, `--smoke-test PATH`, `--smoke-start-on-write`, `--profile-start-on-write`, `--smoke-threshold N`, `--smoke-open`
+- `--smoke-ignore-rows START,END[,START,END...]` and `--smoke-ignore-columns START,END[,START,END...]` (optional; skip zero-based, inclusive pixel ranges during smoke comparisons). For example, `--smoke-ignore-rows 0,15,100,119` skips rows 0–15 and 100–119. Repeating either option appends ranges (up to 64 per axis). Overlapping ranges are allowed; coordinates outside the image have no effect. When both options are used, pixels in any listed row or column range are ignored.
 - `--debug-arg VALUE` (repeat up to 10; Amiga reads these as 32-bit debug args at `0xB7E900 + index*4`)
 - `--headless` - hide the main window (also disables rolling state recording by default)
 - `--warp` - start in speed multiplier mode

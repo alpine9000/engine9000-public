@@ -141,7 +141,8 @@ typedef const e9k_debug_ami_video_line_state_t *(*e9k_debug_amiga_get_video_line
 typedef bool (*e9k_debug_amiga_set_floppy_path_fn_t)(int drive, const char *path);
 typedef void (*e9k_debug_set_breakpoint_callback_fn_t)(void (*cb)(uint32_t addr));
 typedef void (*e9k_debug_set_exit_callback_fn_t)(void (*cb)(void));
-typedef void (*e9k_debug_set_smoke_start_callback_fn_t)(void (*cb)(void));
+typedef void (*e9k_debug_set_smoke_control_callback_fn_t)(void (*cb)(int enabled));
+typedef void (*e9k_debug_set_present_metadata_callback_fn_t)(void (*cb)(int skipNextVideo, unsigned flags));
 typedef void (*e9k_debug_set_profile_start_callback_fn_t)(void (*cb)(void));
 typedef void (*e9k_debug_set_args_fn_t)(const uint32_t *args, size_t count);
 typedef void (*e9k_debug_set_source_location_resolver_fn_t)(int (*resolver)(uint32_t pc24, uint64_t *out_location, void *user), void *user);
@@ -309,7 +310,8 @@ typedef struct {
     e9k_debug_amiga_set_base_stack_callback_fn_t setAmigaDebugBaseStackCallback;
     e9k_debug_set_breakpoint_callback_fn_t setAmigaDebugBreakpointCallback;
     e9k_debug_set_exit_callback_fn_t setAmigaDebugExitCallback;
-    e9k_debug_set_smoke_start_callback_fn_t setAmigaDebugSmokeStartCallback;
+    e9k_debug_set_smoke_control_callback_fn_t setAmigaDebugSmokeControlCallback;
+    e9k_debug_set_present_metadata_callback_fn_t setAmigaDebugPresentCallback;
     e9k_debug_set_profile_start_callback_fn_t setAmigaDebugProfileStartCallback;
     e9k_debug_set_args_fn_t setAmigaDebugArgs;
     e9k_debug_amiga_get_dma_addr_fn_t debugAmigaGetDmaAddr;
