@@ -74,6 +74,9 @@ void
 smoke_test_setCaptureEnabled(int enabled, uint64_t frame);
 
 void
+smoke_test_setCapturePendingCallback(void (*callback)(int pending));
+
+void
 smoke_test_onPresent(uint64_t frame, int skipNextVideo, unsigned flags);
 
 void

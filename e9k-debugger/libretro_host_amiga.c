@@ -176,6 +176,19 @@ libretro_host_amiga_setDebugSmokeControlCallback(void (*cb)(int enabled))
     return true;
 }
 
+#if E9K_ENABLE_REPACK
+bool
+libretro_host_amiga_setRepackReadyCallback(void (*cb)(void))
+{
+    void (*setCallback)(void (*)(void)) = (void (*)(void (*)(void)))libretro_host_loadSymbol("e9k_debug_setRepackReadyCallback");
+    if (!setCallback) {
+        return false;
+    }
+    setCallback(cb);
+    return true;
+}
+#endif
+
 bool
 libretro_host_amiga_setDebugProfileStartCallback(void (*cb)(void))
 {

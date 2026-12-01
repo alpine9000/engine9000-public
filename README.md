@@ -147,6 +147,30 @@ There are two complementary profiling mechanisms:
   - Supports segment descriptions via fake register arrays; row N uses checkpoint N+1's description
   - Optional scanline overlay can be toggled from the checkpoint panel (Neo Geo and Amiga)
 
+#### Amiga frame timing trace
+
+Pass `--frame-timing` to emit CSV records on stdout, including in headless runs. A
+nonzero write to `0xFC0028` starts capture and a zero write or game exit stops it.
+Write checkpoint 0 at the start of each frame and mark presentation with `0xFC002C`
+after the final checkpoint. A phase runs from its checkpoint to the next checkpoint
+or to presentation. Partial frames without a start and presentation are excluded.
+
+- `E9K-TIMING` gives the format version, emulator ticks per chipset cycle, and
+  whether CPU memory and blitter cycle-exact timing are in use.
+- `E9K-PHASE` gives the frame, raw presentation flags, frame start raster,
+  first raster for this phase, presentation raster, checkpoint index, elapsed
+  ticks, completed busy polls, poll ticks, blits launched, blitter ticks,
+  CPU bus stall ticks caused by the blitter, bus stall ticks within a poll,
+  priority stall ticks in the non-cycle-exact CPU path, and priority stall
+  ticks within a poll. The trailing tick counts distinguish modeled priority
+  stalls from explicit polling. Subtract stalls already counted within a poll
+  when combining the wait categories for a phase.
+- `E9K-SITE` gives the checkpoint, hexadecimal CPU address, number of waits,
+  cumulative poll ticks and longest poll in ticks. Poll time runs from the
+  first busy read to the first clear read at the same instruction. A blit runs
+  from submission to the emulator's first completion notification and is
+  attributed to its submission phase.
+
 ### Timeline / Rewind-Oriented Tools
 
 The debugger keeps a rolling save-state timeline (“state buffer”) implemented as keyframes + diffs:
@@ -733,6 +757,10 @@ This project contains files with various licenses, unless otherwise specified (S
 ---
 
 ## Building
+
+Repack export and replay are disabled by default. Use `make E9K_ENABLE_REPACK=1`
+to enable them in both the debugger and the Amiga core. Use `make release-repack`
+on macOS to build a repack-enabled release.
 
 Mega Drive core is in a separate repo (License seems incompatible with GPL/MIT) - so to add the git submodule use:
 

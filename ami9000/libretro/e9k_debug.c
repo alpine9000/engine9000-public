@@ -23,6 +23,7 @@
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "e9k_frame_timing.h"
 #define E9K_DEBUG_CALLSTACK_MAX 256
 #define E9K_DEBUG_BREAKPOINT_MAX 4096
 #define E9K_DEBUG_AMI_KNOWN_PC_RING_CAP 256u
@@ -120,7 +121,9 @@ static void *e9k_debug_vblankUser = NULL;
 static int e9k_debug_deterministic = 0;
 #endif
 
+#if E9K_HACK_DEBUGGER_RUNTIME
 int debug_enableE9kHooks(void);
+#endif
 
 static int e9k_debug_memhooksEnabled = 0;
 
@@ -255,6 +258,23 @@ static void (*e9k_debug_setDebugBreakpointCb)(uint32_t addr) = NULL;
 static void (*e9k_debug_setDebugExitCb)(void) = NULL;
 static void (*e9k_debug_setDebugSmokeControlCb)(int enabled) = NULL;
 static void (*e9k_debug_presentCb)(void) = NULL;
+#if E9K_ENABLE_REPACK
+static void (*e9k_debug_repackReadyCb)(void) = NULL;
+
+E9K_DEBUG_EXPORT void
+e9k_debug_setRepackReadyCallback(void (*cb)(void))
+{
+    e9k_debug_repackReadyCb = cb;
+}
+
+void
+e9k_debug_repackReady(void)
+{
+    if (e9k_debug_repackReadyCb) {
+        e9k_debug_repackReadyCb();
+    }
+}
+#endif
 static void (*e9k_debug_presentTimingCb)(int skipNextVideo) = NULL;
 static void (*e9k_debug_presentMetadataCb)(int skipNextVideo, unsigned flags) = NULL;
 static void (*e9k_debug_setDebugProfileStartCb)(void) = NULL;
@@ -748,11 +768,9 @@ e9k_debug_tryGetCallReturnPc(uint32_t pc24, uae_u16 opcode, uint32_t *outReturnP
 static void
 e9k_debug_ensureMemhooks(void)
 {
-	if (debug_enableE9kHooks()) {
-		e9k_debug_memhooksEnabled = 1;
-	} else {
-		e9k_debug_memhooksEnabled = 0;
-	}
+#if E9K_HACK_DEBUGGER_RUNTIME
+	e9k_debug_memhooksEnabled = debug_enableE9kHooks();
+#endif
 }
 
 static int
@@ -1695,6 +1713,11 @@ e9k_debug_set_debug_option(e9k_debug_option_t option, uint32_t argument, void *u
 			(void)argument;
 #endif
 			break;
+		case E9K_DEBUG_OPTION_AMIGA_PALETTE_VIS_FULL:
+#if E9K_HACK_AMI_PALETTE_VIS
+			drawing_setPaletteVisFullEnabled(argument != 0u);
+#endif
+			break;
 		default:
 			break;
 	}
@@ -1714,6 +1737,7 @@ e9k_debug_add_breakpoint_fromPeripheral(uint32_t addr)
 void
 e9k_debug_exit_fromPeripheral(void)
 {
+	e9k_frame_timing_setCapture(0);
 	if (e9k_debug_setDebugExitCb) {
 		e9k_debug_setDebugExitCb();
 	}
@@ -1740,6 +1764,7 @@ e9k_debug_set_debug_present_metadata_callback(void (*cb)(int skipNextVideo, unsi
 void
 e9k_debug_present_fromPeripheral(unsigned flags)
 {
+	e9k_frame_timing_present(flags);
 	if (e9k_debug_presentTimingCb || e9k_debug_presentMetadataCb) {
 		int skipNextVideo = libretro_frame_end || vpos <= maxvpos_display_vsync + 1 || vpos >= minfirstline;
 		if (e9k_debug_presentMetadataCb) {
@@ -1754,9 +1779,16 @@ e9k_debug_present_fromPeripheral(unsigned flags)
 	}
 }
 
+E9K_DEBUG_EXPORT void
+e9k_debug_set_frame_timing_enabled(int enabled)
+{
+	e9k_frame_timing_setRequested(enabled);
+}
+
 void
 e9k_debug_smoke_control_fromPeripheral(int enabled)
 {
+	e9k_frame_timing_setCapture(enabled);
 	if (e9k_debug_setDebugSmokeControlCb) {
 		e9k_debug_setDebugSmokeControlCb(enabled);
 	}
@@ -3148,6 +3180,7 @@ e9k_debug_get_checkpoint_enabled(void)
 void
 e9k_debug_checkpoint_write(uint8_t index)
 {
+	e9k_frame_timing_checkpoint(index);
 	int previousIndex = e9k_debug_checkpointActive;
 	uint64_t sample = 0;
 	uint64_t now = 0;

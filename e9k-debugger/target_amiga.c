@@ -17,6 +17,10 @@
 #include "rom_config.h"
 #include "debugger_input_bindings.h"
 #include "amiga_uae_options.h"
+#if E9K_ENABLE_REPACK
+#include "repack.h"
+#include "input_record.h"
+#endif
 #include "neogeo_core_options.h"
 #include "core_options.h"
 #include "libretro_host.h"
@@ -874,6 +878,12 @@ target_amiga_settingsSetConfigPaths(int hasElf, const char *elfPath, int hasSour
 static const char *
 target_amiga_defaultCorePath(void)
 {
+#if E9K_ENABLE_REPACK
+  const char *replayCore = repack_replayCorePath();
+  if (replayCore) {
+    return replayCore;
+  }
+#endif
   static char corePath[PATH_MAX];
   static char fallbackPath[PATH_MAX];
   char relPath[PATH_MAX];
@@ -1213,7 +1223,20 @@ static void
 target_amiga_onDebugSmokeControlFromCore(int enabled)
 {
     smoke_test_setCaptureEnabled(enabled, debugger.frameCounter);
+#if E9K_ENABLE_REPACK
+    input_record_repackLoadState(enabled, debugger.frameCounter + 1);
+#endif
 }
+
+#if E9K_ENABLE_REPACK
+static void
+target_amiga_repackReady(void)
+{
+    if (input_record_repackGameReady(debugger.frameCounter + 1)) {
+        input_record_captureSessionInputs();
+    }
+}
+#endif
 
 static void
 target_amiga_onDebugProfileStartFromCore(void)
@@ -1256,11 +1279,25 @@ target_amiga_applyCoreOptions(void)
   libretro_host_setCoreOption("puae_joyport", "joystick");
 }
 
+/* Roid Rage debug autostart uses args 0–3. Reserve 4 and 5 for the smoke
+ * capture acknowledgement version and the live pending bit respectively. */
+static uint32_t target_amiga_smokeCaptureArgs[6];
+
+static void
+target_amiga_setSmokeCapturePending(int pending)
+{
+  target_amiga_smokeCaptureArgs[5] = pending != 0;
+  libretro_host_amiga_setDebugArgs(target_amiga_smokeCaptureArgs, 6);
+}
+
 static void
 target_amiga_validateAPI(void)
 {
   libretro_host_megadrive_unbindApis();
   libretro_host_neogeo_unbindApis();
+  if (debugger.frameTiming && !libretro_host_debugSetFrameTimingEnabled(1)) {
+    debug_error("frame timing: the Amiga core does not support timing traces");
+  }
   if (!libretro_host_amiga_setDebugBaseCallback(debugger_onSetDebugBaseFromCore)) {
     debug_error("debug_base: core does not expose e9k_debug_set_debug_base_callback");
   }
@@ -1279,11 +1316,27 @@ target_amiga_validateAPI(void)
   if (!libretro_host_amiga_setDebugSmokeControlCallback(target_amiga_onDebugSmokeControlFromCore)) {
     debug_error("smoke_control: core does not expose e9k_debug_set_debug_smoke_control_callback");
   }
+#if E9K_ENABLE_REPACK
+  if (!libretro_host_amiga_setRepackReadyCallback(target_amiga_repackReady) && input_record_repackIsPlayback()) {
+    printf("repack: synchronized replay requires a core built with E9K_ENABLE_REPACK=1\n");
+    repack_failReplay();
+  }
+#endif
   if (!libretro_host_amiga_setDebugProfileStartCallback(target_amiga_onDebugProfileStartFromCore)) {
     debug_error("profile_start: core does not expose e9k_debug_set_debug_profile_start_callback");
   }
-  if (!libretro_host_amiga_setDebugArgs(debugger.debugArgs, (size_t)debugger.debugArgCount)) {
-    debug_error("debug_args: core does not expose e9k_debug_set_debug_args");
+  if (debugger.smokeTestOnPresent && debugger.smokeTestMode != SMOKE_TEST_MODE_NONE &&
+      debugger.debugArgCount == 4 && debugger.debugArgs[0] == 0xB00BB00Bu &&
+      debugger.debugArgs[2] == 1) {
+    memcpy(target_amiga_smokeCaptureArgs, debugger.debugArgs, 4 * sizeof(uint32_t));
+    target_amiga_smokeCaptureArgs[4] = 0x53414301u;
+    target_amiga_setSmokeCapturePending(0);
+    smoke_test_setCapturePendingCallback(target_amiga_setSmokeCapturePending);
+  } else {
+    smoke_test_setCapturePendingCallback(NULL);
+    if (!libretro_host_amiga_setDebugArgs(debugger.debugArgs, (size_t)debugger.debugArgCount)) {
+      debug_error("debug_args: core does not expose e9k_debug_set_debug_args");
+    }
   }
   int *debugDma = NULL;
   if (libretro_host_amiga_getDmaAddr(&debugDma)) {

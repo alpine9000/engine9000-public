@@ -248,7 +248,13 @@ static union {
 } pixdata;
 
 #if E9K_HACK_AMI_PALETTE_VIS
+#define DRAWING_PALETTE_VIS_SPRITE_COLORS_PER_BANK 15
+
 static int drawing_paletteVisEnabled = 0;
+static int drawing_paletteVisFullEnabled = 0;
+static int drawing_paletteVisSpriteStart;
+static int drawing_paletteVisSpriteEnd;
+static int drawing_paletteVisPlayfieldColumns;
 #endif
 
 static uae_u8 *refresh_indicator_buffer;
@@ -300,6 +306,12 @@ void
 drawing_setPaletteVisEnabled(int enabled)
 {
 	drawing_paletteVisEnabled = enabled ? 1 : 0;
+}
+
+void
+drawing_setPaletteVisFullEnabled(int enabled)
+{
+	drawing_paletteVisFullEnabled = enabled ? 1 : 0;
 }
 
 int
@@ -4192,6 +4204,8 @@ drawing_applyPaletteVisToScanline(void)
 		return;
 	}
 
+	drawing_paletteVisSpriteStart = playfield_end;
+	drawing_paletteVisSpriteEnd = playfield_end;
 	int sourceStart = src_pixel;
 	int sourceWidth = res_shift_from_window(playfield_end - playfield_start);
 	if (sourceWidth <= 0) {
@@ -4202,46 +4216,87 @@ drawing_applyPaletteVisToScanline(void)
 	}
 	if (sourceStart + sourceWidth > MAX_PIXELS_PER_LINE * 2) {
 		sourceWidth = (MAX_PIXELS_PER_LINE * 2) - sourceStart;
-		if (sourceWidth <= 0) {
-			return;
+	}
+
+	int pf1ColorCount = 1 << bplplanecnt;
+	int columnCount = pf1ColorCount;
+	if (bpldualpf) {
+		pf1ColorCount = 1 << ((bplplanecnt + 1) / 2);
+		columnCount = pf1ColorCount + (1 << (bplplanecnt / 2)) - 1;
+	}
+	if (drawing_paletteVisFullEnabled) {
+		int hblankRight = exthblankon ? hblank_right_stop : hblank_right_stop_hard;
+		int outputEnd = visible_left_border + adisplays[0].gfxvidinfo.drawbuffer.inwidth;
+		int spriteEnd = hblankRight < outputEnd ? hblankRight : outputEnd;
+		if (spriteEnd > playfield_end_pre) {
+			spriteEnd = playfield_end_pre;
+		}
+		int visibleWidth = spriteEnd - playfield_start;
+		if (visibleWidth > 1) {
+			int bankCount = aga_mode ? 2 : 1;
+			int totalColumns = columnCount + bankCount * DRAWING_PALETTE_VIS_SPRITE_COLORS_PER_BANK;
+			int playfieldWidth = (visibleWidth * columnCount + totalColumns - 1) / totalColumns;
+			drawing_paletteVisSpriteStart = playfield_start + playfieldWidth;
+			drawing_paletteVisSpriteEnd = spriteEnd;
+			drawing_paletteVisPlayfieldColumns = columnCount;
+
+			int pixelsPerSource = res_shift > 0 ? 1 << res_shift : 1;
+			int playfieldSourceWidth = res_shift_from_window(playfieldWidth + pixelsPerSource - 1);
+			if (playfieldSourceWidth < sourceWidth) {
+				memset(pixdata.apixels + sourceStart + playfieldSourceWidth, 0,
+				       sourceWidth - playfieldSourceWidth);
+				sourceWidth = playfieldSourceWidth;
+			}
 		}
 	}
 
-	if (bpldualpf) {
-		int pf1PlaneCount = (bplplanecnt + 1) / 2;
-		int pf2PlaneCount = bplplanecnt / 2;
-		int pf1ColorCount = 1 << pf1PlaneCount;
-		int pf2ColorCount = 1 << pf2PlaneCount;
-		int columnCount = pf1ColorCount + pf2ColorCount - 1;
-		if (columnCount <= 0) {
-			return;
-		}
-		for (int pixelIndex = 0; pixelIndex < sourceWidth; ++pixelIndex) {
-			int columnIndex = (pixelIndex * columnCount) / sourceWidth;
-			uae_u8 encodedColor;
-			if (columnIndex == 0) {
-				encodedColor = 0u;
-			} else if (columnIndex < pf1ColorCount) {
+	for (int pixelIndex = 0; pixelIndex < sourceWidth; ++pixelIndex) {
+		int columnIndex = (pixelIndex * columnCount) / sourceWidth;
+		uae_u8 encodedColor = (uae_u8)columnIndex;
+		if (bpldualpf) {
+			if (columnIndex < pf1ColorCount) {
 				encodedColor = drawing_paletteVisEncodeDualPfColor(columnIndex, 0);
 			} else {
 				int pf2ColorIndex = columnIndex - pf1ColorCount + 1;
 				encodedColor = drawing_paletteVisEncodeDualPfColor(pf2ColorIndex, 1);
 			}
-			pixdata.apixels[sourceStart + pixelIndex] = encodedColor;
 		}
+		pixdata.apixels[sourceStart + pixelIndex] = encodedColor;
+	}
+}
+
+static void
+drawing_renderPaletteVisSprites(int start, int stop)
+{
+	int spriteStart = drawing_paletteVisSpriteStart;
+	if (start < spriteStart) {
+		start = spriteStart;
+	}
+	if (stop > drawing_paletteVisSpriteEnd) {
+		stop = drawing_paletteVisSpriteEnd;
+	}
+	if (start >= stop || exthblank || exthblank_force || extborder) {
 		return;
 	}
 
-	int colorCount = 1 << bplplanecnt;
-	if (colorCount <= 0) {
-		return;
-	}
-	for (int pixelIndex = 0; pixelIndex < sourceWidth; ++pixelIndex) {
-		int colorIndex = (pixelIndex * colorCount) / sourceWidth;
-		if (colorIndex >= colorCount) {
-			colorIndex = colorCount - 1;
+	int colorsPerBank = DRAWING_PALETTE_VIS_SPRITE_COLORS_PER_BANK;
+	int playfieldColumns = drawing_paletteVisPlayfieldColumns;
+	int totalColumns = playfieldColumns + (aga_mode ? 2 : 1) * colorsPerBank;
+	int width = drawing_paletteVisSpriteEnd - playfield_start;
+	int pixbytes = adisplays[0].gfxvidinfo.drawbuffer.pixbytes;
+	for (int pixel = start; pixel < stop; ++pixel) {
+		int column = ((pixel - playfield_start) * totalColumns) / width - playfieldColumns;
+		int bank = aga_mode ? sbasecol[column / colorsPerBank] : 16;
+		uae_u8 colorIndex = (uae_u8)(bank + (column % colorsPerBank) + 1);
+		xcolnr color = colors_for_drawing.acolors[colorIndex];
+		if (pixbytes == 4) {
+			((uae_u32 *)xlinebuffer)[pixel] = color;
+		} else {
+			((uae_u16 *)xlinebuffer)[pixel] = (uae_u16)color;
 		}
-		pixdata.apixels[sourceStart + pixelIndex] = (uae_u8)colorIndex;
+		if (need_genlock_data) {
+			xlinebuffer_genlock[pixel] = get_genlock_transparency(colorIndex);
+		}
 	}
 }
 #endif
@@ -4654,6 +4709,11 @@ static void do_color_changes(line_draw_func worker_border, line_draw_func worker
 	int endpos = visible_left_border + vidinfo->drawbuffer.inwidth;
 	bool vbarea = vp < vblank_top_start || vp >= vblank_bottom_stop;
 	bool playfield_first = true;
+#if E9K_HACK_AMI_PALETTE_VIS
+	bool showSpritePalette = drawing_paletteVisEnabled && drawing_paletteVisFullEnabled
+		&& drawing_paletteVisSpriteStart < drawing_paletteVisSpriteEnd
+		&& (worker_pfield == pfield_do_linetoscr || worker_pfield == pfield_do_linetoscr_spr);
+#endif
 
 	extborder = false; // reset here because it always have start and end in same scanline
 	hcenter_debug = 0;
@@ -4729,6 +4789,11 @@ static void do_color_changes(line_draw_func worker_border, line_draw_func worker
 						} else {
 							(*worker_pfield)(lastpos, t, 0);
 						}
+#if E9K_HACK_AMI_PALETTE_VIS
+						if (showSpritePalette) {
+							drawing_renderPaletteVisSprites(lastpos, t);
+						}
+#endif
 						// playfield started inside hblank? Overwrite it with blank.
 						if (playfield_start < hblank_left) {
 							(*worker_border)(playfield_start, hblank_left, 1);
@@ -4760,6 +4825,11 @@ static void do_color_changes(line_draw_func worker_border, line_draw_func worker
 						} else {
 							(*worker_pfield)(lastpos, t, 0);
 						}
+#if E9K_HACK_AMI_PALETTE_VIS
+						if (showSpritePalette) {
+							drawing_renderPaletteVisSprites(lastpos, t);
+						}
+#endif
 						lastpos = t;
 					}
 

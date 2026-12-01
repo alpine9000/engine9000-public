@@ -9,6 +9,10 @@ E9K_HACK_DEBUGGER_RUNTIME ?= 1
 E9K_HACK_DEBUGGER_HOST ?= 1
 E9K_HACK_MEMVIS ?= 1
 E9K_HACK_DET_RTC ?= 1
+E9K_ENABLE_REPACK ?= 0
+ifeq ($(E9K_ENABLE_REPACK),1)
+CFLAGS += -DE9K_ENABLE_REPACK=1
+endif
 E9K_HACK_CHECKPOINTS ?= 1
 LINK_T := $(CORE_DIR)/libretro/link.T
 
@@ -363,11 +367,15 @@ OBJECTS     += $(SOURCES_C:.c=.o) $(SOURCES_CXX:.cpp=.o) $(SOURCES_ASM:.S=.o)
 
 OBJROOT     := build
 BUILD_DIR   ?= $(OBJROOT)/$(platform)
+ifeq ($(E9K_ENABLE_REPACK),1)
+BUILD_DIR   := $(BUILD_DIR)-repack
+endif
 
 OBJDIR      := $(BUILD_DIR)
 OBJECTS     := $(addprefix $(OBJDIR)/,$(OBJECTS))
 
 TARGET      := $(BUILD_DIR)/$(TARGET)
+SYSTEM_DIR  ?= ../e9k-debugger/system
 
 INCDIRS     := $(EXTRA_INCLUDES) $(INCFLAGS)
 
@@ -379,8 +387,8 @@ info:
 	$(info -------)
 
 all: $(TARGET)
-	@mkdir -p ../e9k-debugger/system
-	cp $(TARGET) ../e9k-debugger/system/ami9000$(suffix $(TARGET))
+	@mkdir -p "$(SYSTEM_DIR)"
+	cp $(TARGET) "$(SYSTEM_DIR)/ami9000$(suffix $(TARGET))"
 
 
 -include $(OBJECTS:.o=.d)

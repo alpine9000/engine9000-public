@@ -66,6 +66,7 @@
 #if E9K_HACK_DEBUGGER_RUNTIME || E9K_DEBUGGER_CUSTOM_LOGGER
 #include "e9k_debug.h"
 #endif
+#include "e9k_frame_timing.h"
 
 #ifdef __LIBRETRO__
 extern bool request_update_av_info;
@@ -10445,6 +10446,7 @@ static void BLTSIZE(int hpos, uae_u16 v)
 	if (!blt_info.hblitsize) {
 		blt_info.hblitsize = 64;
 	}
+	e9k_frame_timing_blitStart();
 	do_blitter(hpos, copper_access, copper_access ? cop_state.ip : M68K_GETPC);
 	dcheck_is_blit_dangerous();
 }
@@ -10474,6 +10476,7 @@ static void BLTSIZH(int hpos, uae_u16 v)
 	if (!blt_info.hblitsize) {
 		blt_info.hblitsize = 0x0800;
 	}
+	e9k_frame_timing_blitStart();
 	do_blitter(hpos, copper_access, copper_access ? cop_state.ip : M68K_GETPC);
 	dcheck_is_blit_dangerous();
 }
@@ -15834,7 +15837,10 @@ static uae_u32 REGPARAM2 custom_wget_1(int hpos, uaecptr addr, int noput, bool i
 	addr &= 0xfff;
 
 	switch (addr & 0x1fe) {
-	case 0x002: v = DMACONR(hpos); break;
+	case 0x002:
+		v = DMACONR(hpos);
+		e9k_frame_timing_poll(regs.instruction_pc, v);
+		break;
 	case 0x004: v = VPOSR(); break;
 	case 0x006: v = VHPOSR(); break;
 
@@ -17512,9 +17518,13 @@ static int dma_cycle(int *mode, int *ipl)
 			// copper may have been waiting for the blitter
 			sync_copper(hpos_next);
 		}
-		if ((cycle_line_slot[hpos_old] & CYCLE_MASK) == 0 && !bpldma) {
+		const int owner = cycle_line_slot[hpos_old] & CYCLE_MASK;
+		if (owner == 0 && !bpldma) {
 			alloc_cycle(hpos_old, CYCLE_CPU);
 			break;
+		}
+		if (!bpldma && owner == CYCLE_BLITTER) {
+			e9k_frame_timing_blitBusStall(regs.instruction_pc);
 		}
 		if (blt_info.nasty_cnt > 0) {
 			blt_info.nasty_cnt++;

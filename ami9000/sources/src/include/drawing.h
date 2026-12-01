@@ -378,6 +378,7 @@ extern int drawing_spriteVisGetNativePixelSpriteId(int pixelY, int pixelX, uae_u
 
 #if E9K_HACK_AMI_PALETTE_VIS
 extern void drawing_setPaletteVisEnabled(int enabled);
+extern void drawing_setPaletteVisFullEnabled(int enabled);
 extern int drawing_getPaletteVisEnabled(void);
 #endif
 

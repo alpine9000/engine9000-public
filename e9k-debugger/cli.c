@@ -12,6 +12,9 @@
 #include <sys/stat.h>
 
 #include "cli.h"
+#if E9K_ENABLE_REPACK
+#include "repack.h"
+#endif
 #include "debugger.h"
 #include "debug.h"
 #include "smoke_test.h"
@@ -272,6 +275,31 @@ cli_parseArgs(int argc, char **argv)
     cli_restartTestMode = UI_TEST_MODE_NONE;
     cli_restartHeadless = 0;
     cli_restartOpenOnFail = 0;
+#if E9K_ENABLE_REPACK
+    int hasRepack = 0;
+    for (int i = 1; i < argc; ++i) {
+        if (!strncmp(argv[i], "--repack=", sizeof("--repack=") - 1)) {
+            if (++hasRepack > 1 || !argv[i][sizeof("--repack=") - 1]) {
+                cli_setError("repack: specify one nonempty --repack=ZIP path");
+                return;
+            }
+        }
+    }
+    if (hasRepack) {
+#if !E9K_ENABLE_AMIGA
+        cli_setError("repack: Amiga is disabled in this build");
+        return;
+#endif
+        for (int i = 1; i < argc; ++i) {
+            if (strncmp(argv[i], "--repack=", sizeof("--repack=") - 1) &&
+                strcmp(argv[i], "--headless") && strcmp(argv[i], "--no-opengl") &&
+                strcmp(argv[i], "--help") && strcmp(argv[i], "-h")) {
+                cli_setError("repack: only --headless and --no-opengl may accompany --repack=ZIP");
+                return;
+            }
+        }
+    }
+#endif
 #if !E9K_ENABLE_AMIGA
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--amiga") == 0) {
@@ -307,6 +335,14 @@ cli_parseArgs(int argc, char **argv)
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             cli_helpRequestedFlag = 1;
             return;
+#if E9K_ENABLE_REPACK
+        }
+        if (!strncmp(argv[i], "--repack=", sizeof("--repack=") - 1)) {
+            char path[PATH_MAX];
+            cli_copyPath(path, sizeof(path), argv[i] + sizeof("--repack=") - 1);
+            repack_requestReplay(path);
+            continue;
+#endif
         }
         if (strcmp(argv[i], "--reset-cfg") == 0) {
             if (!cli_resetCfgConsumed) {
@@ -724,6 +760,10 @@ cli_parseArgs(int argc, char **argv)
             debugger.smokeTestStartOnWrite = 1;
             continue;
         }
+        if (strcmp(argv[i], "--frame-timing") == 0) {
+            debugger.frameTiming = 1;
+            continue;
+        }
         if (strcmp(argv[i], "--profile-start-on-write") == 0) {
             debugger.profileStartOnWrite = 1;
             continue;
@@ -1030,6 +1070,9 @@ cli_printUsage(const char *argv0)
     printf("  --volume VOLUME              Audio volume (0..100)\n");
     printf("  --window-size WxH            Initial window size override\n");
     printf("  --record PATH                Record input events to a file\n");
+#if E9K_ENABLE_REPACK
+    printf("  --repack=ZIP                Replay a repack ZIP using its packaged files\n");
+#endif
     printf("  --playback PATH              Replay input events from a file\n");
     printf("  --make-smoke PATH            Save frames and inputs to a folder\n");
     printf("  --remake-smoke PATH          Replay inputs and regenerate smoke frames\n");
@@ -1037,6 +1080,7 @@ cli_printUsage(const char *argv0)
     printf("  --smoke-start-on-write       Start smoke capture paused until nonzero Amiga debug write\n");
     printf("  --smoke-disk-frames PATH     Save diagnostic screens for Disk layout messages to an existing folder\n");
     printf("  --smoke-on-present           Compare full scanouts marked by Amiga writes to 0xFC002C (requires --smoke-no-audio)\n");
+    printf("  --frame-timing               Emit Amiga checkpoint and blitter timing CSV records\n");
     printf("  --profile-start-on-write     Start profiling after Amiga debug write\n");
     printf("  --smoke-threshold N          Fail after N smoke screen mismatches\n");
     printf("  --smoke-ignore-rows START,END[,START,END...] Ignore pixel rows (zero-based, inclusive)\n");

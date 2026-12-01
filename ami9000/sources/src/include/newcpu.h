@@ -276,7 +276,7 @@ struct regstruct
 
 extern struct regstruct regs;
 
-#if E9K_HACK_DEBUGGER_RUNTIME
+#if E9K_HACK_DEBUGGER_HOST
 typedef struct newcpu_restart_state
 {
 	struct regstruct regs;

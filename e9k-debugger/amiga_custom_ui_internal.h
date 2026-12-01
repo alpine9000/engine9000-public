@@ -40,6 +40,7 @@ typedef struct amiga_custom_ui_state {
     int blitterEnabled;
     int copperVisualiserEnabled;
     int paletteVisualiserEnabled;
+    int fullPaletteEnabled;
     int blitterDebugEnabled;
     int suppressBlitterDebugCallbacks;
     int spriteVisEnabled;
@@ -77,7 +78,7 @@ typedef struct amiga_custom_ui_state {
     e9ui_component_t *bitplaneCheckboxes[AMIGA_CUSTOM_UI_AMIGA_BITPLANE_COUNT];
     e9ui_component_t *audiosCheckbox;
     e9ui_component_t *copperVisualiserCheckbox;
-    e9ui_component_t *paletteVisualiserCheckbox;
+    e9ui_component_t *fullPaletteCheckbox;
     e9ui_component_t *blitterDebugCheckbox;
     e9ui_component_t *spriteVisCheckbox;
     e9ui_component_t *blitterVisCollectCheckbox;
@@ -470,6 +471,9 @@ amiga_custom_ui_blitter_debugChanged(e9ui_component_t *self, e9ui_context_t *ctx
 
 void
 amiga_custom_ui_bitplane_paletteVisualiserChanged(e9ui_component_t *self, e9ui_context_t *ctx, int selected, void *user);
+
+void
+amiga_custom_ui_bitplane_fullPaletteChanged(e9ui_component_t *self, e9ui_context_t *ctx, int selected, void *user);
 
 void
 amiga_custom_ui_blitter_visCollectChanged(e9ui_component_t *self, e9ui_context_t *ctx, int selected, void *user);

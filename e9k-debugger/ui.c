@@ -50,6 +50,9 @@
 #include "smoke_test.h"
 #include "transition.h"
 #include "input_record.h"
+#if E9K_ENABLE_REPACK
+#include "repack.h"
+#endif
 #include "ui_test.h"
 #include "gl_composite.h"
 
@@ -1129,6 +1132,16 @@ ui_recordToggle(e9ui_context_t *ctx, void *user)
     ui_toggleRollingSavePauseResume();
 }
 
+#if E9K_ENABLE_REPACK
+static void
+ui_exportRepack(e9ui_context_t *ctx, void *user)
+{
+    (void)ctx;
+    (void)user;
+    repack_showDialog();
+}
+
+#endif
 static void
 ui_saveState(e9ui_context_t *ctx, void *user)
 {
@@ -1538,6 +1551,12 @@ ui_build(void)
     e9ui_header_flow_add(toolbar, btn_record);
     ui_recordRefreshButton();
 
+#if E9K_ENABLE_REPACK
+    e9ui_component_t *btnRepack = e9ui_button_make("Repack", ui_exportRepack, NULL);
+    e9ui_setTooltip(btnRepack, "Export Amiga repack package (inputs, configuration, ROMs and media)");
+    e9ui_header_flow_add(toolbar, btnRepack);
+
+#endif
     e9ui_component_t *btn_reset = e9ui_button_make("", ui_reset, NULL);
     hotkeys_registerButtonActionHotkey(btn_reset, &e9ui->ctx, "reset_core");
     e9ui_button_setIconAsset(btn_reset, "assets/icons/reset.png");

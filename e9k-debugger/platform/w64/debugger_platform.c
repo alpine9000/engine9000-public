@@ -19,6 +19,9 @@
 
 #include "platform/w64/debugger_platform.h"
 #include "debugger.h"
+#if E9K_ENABLE_REPACK
+#include "repack.h"
+#endif
 #include "strutil.h"
 #include "tinyfiledialogs.h"
 #include "ui_test.h"
@@ -588,6 +591,12 @@ debugger_platform_getline(char **lineptr, size_t *n, FILE *stream)
 char *
 debugger_configPath(void)
 {
+#if E9K_ENABLE_REPACK
+    const char *replayConfig = repack_replayConfigPath();
+    if (replayConfig) {
+        return (char *)replayConfig;
+    }
+#endif
     static char pathbuf[1024];
     ui_test_mode_t mode = ui_test_getMode();
     const char *testTempPath = debugger_configTempPath();
@@ -716,3 +725,26 @@ w64_getExeDir(char *out, size_t cap)
     out[slen] = '\0';
     return 1;
 }
+#if E9K_ENABLE_REPACK
+
+int
+debugger_platform_makeTempDir(char *out, size_t cap)
+{
+    char base[MAX_PATH];
+    char path[MAX_PATH];
+    DWORD length = GetTempPathA(sizeof(base), base);
+    if (!length || length >= sizeof(base) || !GetTempFileNameA(base, "e9k", 0, path)) {
+        return 0;
+    }
+    if (strlen(path) >= cap) {
+        DeleteFileA(path);
+        return 0;
+    }
+    if (!DeleteFileA(path) || !CreateDirectoryA(path, NULL)) {
+        return 0;
+    }
+    memcpy(out, path, strlen(path) + 1);
+    debugger_platform_normalizePathSeparators(out);
+    return 1;
+}
+#endif

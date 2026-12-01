@@ -30,6 +30,8 @@ void
 amiga_custom_ui_bitplane_applyPaletteVisOption(void)
 {
     amiga_custom_ui_state_t *ui = &amiga_custom_ui_state;
+    amiga_custom_ui_common_applyOption(E9K_DEBUG_OPTION_AMIGA_PALETTE_VIS_FULL,
+                                      ui->fullPaletteEnabled ? 1u : 0u);
     amiga_custom_ui_common_applyOption(E9K_DEBUG_OPTION_AMIGA_PALETTE_VIS, ui->paletteVisualiserEnabled ? 1u : 0u);
 }
 
@@ -98,6 +100,18 @@ amiga_custom_ui_bitplane_paletteVisualiserChanged(e9ui_component_t *self, e9ui_c
         return;
     }
     ui->paletteVisualiserEnabled = selected ? 1 : 0;
+    amiga_custom_ui_common_setComponentDisabled(ui->fullPaletteCheckbox, !selected);
+    amiga_custom_ui_bitplane_applyPaletteVisOption();
+}
+
+
+void
+amiga_custom_ui_bitplane_fullPaletteChanged(e9ui_component_t *self, e9ui_context_t *ctx, int selected, void *user)
+{
+    (void)self;
+    (void)ctx;
+    amiga_custom_ui_state_t *ui = (amiga_custom_ui_state_t *)user;
+    ui->fullPaletteEnabled = selected ? 1 : 0;
     amiga_custom_ui_bitplane_applyPaletteVisOption();
 }
 

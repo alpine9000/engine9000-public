@@ -8,6 +8,10 @@
 
 #include <ctype.h>
 #include <stdio.h>
+#if E9K_ENABLE_REPACK
+#include <stdarg.h>
+#include "debugger.h"
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include <SDL.h>
@@ -20,6 +24,9 @@
 
 typedef enum input_record_type {
     INPUT_RECORD_JOYPAD = 1,
+#if E9K_ENABLE_REPACK
+    INPUT_RECORD_REPACK_STATE,
+#endif
     INPUT_RECORD_KEY,
     INPUT_RECORD_CLEAR,
     INPUT_RECORD_UIKEY,
@@ -34,6 +41,9 @@ typedef enum input_record_type {
 
 typedef struct input_record_event {
     uint64_t frame;
+#if E9K_ENABLE_REPACK
+    unsigned segment;
+#endif
     input_record_type_t type;
     unsigned port;
     unsigned id;
@@ -81,6 +91,200 @@ static size_t input_record_uiQueueCap = 0;
 static size_t input_record_uiQueueCount = 0;
 static size_t input_record_uiQueueHead = 0;
 static int input_record_useUiEventQueue = 0;
+#if E9K_ENABLE_REPACK
+
+static char *input_record_sessionData = NULL;
+static size_t input_record_sessionSize = 0;
+static size_t input_record_sessionCapacity = 0;
+static int input_record_sessionActive = 0;
+static int input_record_sessionFailed = 0;
+static uint64_t input_record_sessionStartFrame = 0;
+static int input_record_repackPlayback = 0;
+static int input_record_repackReady = 0;
+static int input_record_repackPaused = 0;
+static unsigned input_record_repackSegment = 0;
+static uint64_t input_record_repackPauseFrame = 0;
+static uint64_t input_record_repackElapsed = 0;
+
+static void
+input_record_appendSession(const char *line, size_t length)
+{
+    if (!input_record_sessionActive || input_record_sessionFailed) {
+        return;
+    }
+    size_t needed = input_record_sessionSize + length + 1;
+    if (needed > input_record_sessionCapacity) {
+        size_t capacity = input_record_sessionCapacity ? input_record_sessionCapacity * 2 : 4096;
+        char *data = alloc_realloc(input_record_sessionData, capacity);
+        if (!data) {
+            printf("input: session recording ran out of memory; repack export unavailable\n");
+            input_record_sessionFailed = 1;
+            return;
+        }
+        input_record_sessionData = data;
+        input_record_sessionCapacity = capacity;
+    }
+    memcpy(input_record_sessionData + input_record_sessionSize, line, length);
+    input_record_sessionSize += length;
+    input_record_sessionData[input_record_sessionSize] = '\0';
+}
+
+static void
+input_record_writeEvent(const char *format, ...)
+{
+    char line[256];
+    va_list args;
+    va_start(args, format);
+    int length = vsnprintf(line, sizeof(line), format, args);
+    va_end(args);
+    if (length < 0 || (size_t)length >= sizeof(line)) {
+        input_record_sessionFailed = 1;
+        return;
+    }
+    if (input_record_out) {
+        fputs(line, input_record_out);
+        fflush(input_record_out);
+    }
+    unsigned long long frame;
+    int offset = 0;
+    if (sscanf(line, "F %llu %n", &frame, &offset) == 1 && offset > 0) {
+        if (frame < input_record_sessionStartFrame) {
+            input_record_sessionFailed = 1;
+            return;
+        }
+        char prefix[64];
+        int prefixLength;
+        if (input_record_repackReady) {
+            unsigned segment = input_record_repackSegment + (input_record_repackPaused ? 1u : 0u);
+            unsigned long long relative = input_record_repackPaused ? 1 : frame - input_record_sessionStartFrame;
+            prefixLength = snprintf(prefix, sizeof(prefix), "R %u F %llu ", segment, relative);
+        } else {
+            prefixLength = snprintf(prefix, sizeof(prefix), "F %llu ", frame - input_record_sessionStartFrame);
+        }
+        input_record_appendSession(prefix, (size_t)prefixLength);
+        input_record_appendSession(line + offset, (size_t)(length - offset));
+    } else {
+        input_record_appendSession(line, (size_t)length);
+    }
+}
+
+void
+input_record_restartSession(uint64_t frame)
+{
+    if (!input_record_sessionActive) {
+        return;
+    }
+    input_record_sessionStartFrame = frame;
+    input_record_sessionSize = 0;
+    input_record_sessionFailed = 0;
+    input_record_repackReady = 0;
+    input_record_repackPaused = 0;
+    input_record_repackSegment = 0;
+    input_record_repackElapsed = 0;
+    const char header[] = "E9K_INPUT_V1\n";
+    input_record_appendSession(header, sizeof(header) - 1);
+}
+
+uint64_t
+input_record_getSessionFrame(uint64_t frame)
+{
+    uint64_t end = input_record_repackPaused ? input_record_repackPauseFrame : frame;
+    return input_record_repackElapsed + (end >= input_record_sessionStartFrame ? end - input_record_sessionStartFrame : 0);
+}
+
+int
+input_record_repackIsPlayback(void)
+{
+    return input_record_repackPlayback && input_record_isPlayback();
+}
+
+int
+input_record_repackGetPosition(uint64_t frame, unsigned *segment, uint64_t *segmentFrame)
+{
+    if (!input_record_repackReady || input_record_repackPaused) {
+        return 0;
+    }
+    *segment = input_record_repackSegment;
+    *segmentFrame = frame >= input_record_sessionStartFrame ? frame - input_record_sessionStartFrame : 0;
+    return 1;
+}
+
+int
+input_record_repackGameReady(uint64_t frame)
+{
+    if ((input_record_repackReady && input_record_repackPlayback == 1) ||
+        (input_record_isPlayback() && !input_record_repackPlayback)) {
+        return 0;
+    }
+    if (input_record_repackReady) {
+        input_record_repackElapsed = input_record_getSessionFrame(frame);
+        input_record_sessionStartFrame = frame;
+        input_record_repackSegment++;
+        input_record_repackPaused = 0;
+        printf("repack: game ready segment %u at frame %llu\n", input_record_repackSegment, (unsigned long long)frame);
+        return 1;
+    }
+    input_record_sessionStartFrame = frame;
+    input_record_repackReady = 1;
+    input_record_repackPaused = 0;
+    input_record_repackSegment = 0;
+    input_record_repackElapsed = 0;
+    if (input_record_sessionActive) {
+        const char header[] = "E9K_REPACK_INPUT_V3\n";
+        input_record_sessionSize = 0;
+        input_record_sessionFailed = 0;
+        input_record_appendSession(header, sizeof(header) - 1);
+    }
+    printf("repack: game ready at frame %llu\n", (unsigned long long)frame);
+    return 1;
+}
+
+void
+input_record_repackLoadState(int enabled, uint64_t frame)
+{
+    if (!input_record_repackReady || (input_record_isPlayback() && !input_record_repackPlayback)) {
+        return;
+    }
+    if (!enabled && !input_record_repackPaused) {
+        input_record_repackPauseFrame = frame;
+        input_record_repackPaused = 1;
+        printf("repack: loading at frame %llu\n", (unsigned long long)frame);
+    } else if (enabled && input_record_repackPaused) {
+        input_record_repackElapsed += input_record_repackPauseFrame - input_record_sessionStartFrame;
+        input_record_sessionStartFrame = frame;
+        input_record_repackSegment++;
+        input_record_repackPaused = 0;
+        printf("repack: resumed segment %u at frame %llu\n", input_record_repackSegment, (unsigned long long)frame);
+    }
+}
+
+int
+input_record_getSessionData(const char **data, size_t *size)
+{
+    if (!input_record_sessionActive || input_record_sessionFailed || input_record_mode == 2 || input_record_repackPaused) {
+        return 0;
+    }
+    *data = input_record_sessionData;
+    *size = input_record_sessionSize;
+    return 1;
+}
+
+void
+input_record_captureSessionInputs(void)
+{
+    FILE *recordOut = input_record_out;
+    input_record_out = NULL;
+    uint64_t frame = debugger.frameCounter + 1;
+    if (frame <= input_record_sessionStartFrame) {
+        frame = input_record_sessionStartFrame + 1;
+    }
+    if (input_record_repackReady && input_record_sessionActive) {
+        input_record_writeEvent("F %llu S\n", (unsigned long long)frame);
+    }
+    libretro_host_recordRepackInputs(frame);
+    input_record_out = recordOut;
+}
+#endif
 
 static const char input_record_uiEventHeader[] = "E9K_UI_EVENT_V1\n";
 
@@ -181,6 +385,16 @@ input_record_parseLine(const char *line)
     if (strncmp(line, "E9K_INPUT_V1", 12) == 0) {
         return;
     }
+#if E9K_ENABLE_REPACK
+    unsigned segment = 0;
+    if (input_record_repackPlayback) {
+        int offset = 0;
+        if (sscanf(line, "R %u %n", &segment, &offset) != 1 || offset <= 0) {
+            return;
+        }
+        line += offset;
+    }
+#endif
     unsigned long long frame = 0;
     char type = '\0';
     if (sscanf(line, "F %llu %c", &frame, &type) < 2) {
@@ -189,6 +403,9 @@ input_record_parseLine(const char *line)
     input_record_event_t ev;
     memset(&ev, 0, sizeof(ev));
     ev.frame = (uint64_t)frame;
+#if E9K_ENABLE_REPACK
+    ev.segment = segment;
+#endif
     if (type == 'J') {
         unsigned port = 0;
         unsigned id = 0;
@@ -213,6 +430,11 @@ input_record_parseLine(const char *line)
             ev.pressed = pressed ? 1 : 0;
             input_record_pushEvent(&ev);
         }
+#if E9K_ENABLE_REPACK
+    } else if (type == 'S' && input_record_repackPlayback == 2) {
+        ev.type = INPUT_RECORD_REPACK_STATE;
+        input_record_pushEvent(&ev);
+#endif
     } else if (type == 'C') {
         ev.type = INPUT_RECORD_CLEAR;
         input_record_pushEvent(&ev);
@@ -425,6 +647,17 @@ input_record_loadUiEvents(void)
 int
 input_record_init(void)
 {
+#if E9K_ENABLE_REPACK
+    input_record_sessionSize = 0;
+    input_record_sessionFailed = 0;
+    input_record_sessionActive = !input_record_playbackPath[0];
+    input_record_repackPlayback = 0;
+    input_record_repackReady = 0;
+    input_record_repackPaused = 0;
+    input_record_repackSegment = 0;
+    input_record_repackElapsed = 0;
+    input_record_restartSession(0);
+#endif
     input_record_uiQueueCount = 0;
     input_record_uiQueueHead = 0;
     if (input_record_recordPath[0] && input_record_playbackPath[0]) {
@@ -439,6 +672,16 @@ input_record_init(void)
         }
         char line[256];
         while (fgets(line, sizeof(line), fp)) {
+#if E9K_ENABLE_REPACK
+            if (!strcmp(line, "E9K_REPACK_INPUT_V3\n")) {
+                input_record_repackPlayback = 2;
+                continue;
+            }
+            if (!strcmp(line, "E9K_REPACK_INPUT_V2\n")) {
+                input_record_repackPlayback = 1;
+                continue;
+            }
+#endif
             input_record_parseLine(line);
         }
         fclose(fp);
@@ -479,6 +722,20 @@ input_record_init(void)
 void
 input_record_shutdown(void)
 {
+#if E9K_ENABLE_REPACK
+    alloc_free(input_record_sessionData);
+    input_record_sessionData = NULL;
+    input_record_sessionSize = 0;
+    input_record_sessionCapacity = 0;
+    input_record_sessionActive = 0;
+    input_record_sessionFailed = 0;
+    input_record_sessionStartFrame = 0;
+    input_record_repackPlayback = 0;
+    input_record_repackReady = 0;
+    input_record_repackPaused = 0;
+    input_record_repackSegment = 0;
+    input_record_repackElapsed = 0;
+#endif
     input_record_recordPath[0] = '\0';
     input_record_playbackPath[0] = '\0';
     input_record_uiEventPath[0] = '\0';
@@ -563,66 +820,114 @@ input_record_isUiEventPlaybackComplete(void)
 void
 input_record_recordJoypad(uint64_t frame, unsigned port, unsigned id, int pressed)
 {
+#if E9K_ENABLE_REPACK
+    if (input_record_mode == 2 || input_record_injecting || !input_record_sessionActive) {
+#else
     if (input_record_mode != 1 || input_record_injecting || !input_record_out) {
+#endif
         return;
     }
+#if E9K_ENABLE_REPACK
+    input_record_writeEvent("F %llu J %u %u %d\n",
+#else
     fprintf(input_record_out, "F %llu J %u %u %d\n",
+#endif
             (unsigned long long)frame, port, id, pressed ? 1 : 0);
+#if !E9K_ENABLE_REPACK
     fflush(input_record_out);
+#endif
 }
 
 void
 input_record_recordKey(uint64_t frame, unsigned keycode, uint32_t character,
                         uint16_t modifiers, int pressed)
 {
+#if E9K_ENABLE_REPACK
+    if (input_record_mode == 2 || input_record_injecting || !input_record_sessionActive) {
+#else
     if (input_record_mode != 1 || input_record_injecting || !input_record_out) {
+#endif
         return;
     }
+#if E9K_ENABLE_REPACK
+    input_record_writeEvent("F %llu K %u %u %u %d\n",
+#else
     fprintf(input_record_out, "F %llu K %u %u %u %d\n",
+#endif
             (unsigned long long)frame,
             keycode,
             (unsigned)character,
             (unsigned)modifiers,
             pressed ? 1 : 0);
+#if !E9K_ENABLE_REPACK
     fflush(input_record_out);
+#endif
 }
 
 void
 input_record_recordClear(uint64_t frame)
 {
+#if E9K_ENABLE_REPACK
+    if (input_record_mode == 2 || input_record_injecting || !input_record_sessionActive) {
+#else
     if (input_record_mode != 1 || input_record_injecting || !input_record_out) {
+#endif
         return;
     }
+#if E9K_ENABLE_REPACK
+    input_record_writeEvent("F %llu C\n", (unsigned long long)frame);
+#else
     fprintf(input_record_out, "F %llu C\n", (unsigned long long)frame);
     fflush(input_record_out);
+#endif
 }
 
 void
 input_record_recordUiKey(uint64_t frame, unsigned keycode, int pressed)
 {
+#if E9K_ENABLE_REPACK
+    if (input_record_mode == 2 || input_record_injecting || !input_record_sessionActive) {
+#else
     if (input_record_mode != 1 || input_record_injecting || !input_record_out) {
+#endif
         return;
     }
+#if E9K_ENABLE_REPACK
+    input_record_writeEvent("F %llu U %u %d\n",
+#else
     fprintf(input_record_out, "F %llu U %u %d\n",
+#endif
             (unsigned long long)frame,
             keycode,
             pressed ? 1 : 0);
+#if !E9K_ENABLE_REPACK
     fflush(input_record_out);
+#endif
 }
 
 void
 input_record_recordUiKeyEvent(uint64_t frame, unsigned keycode, uint16_t modifiers, int repeat, int pressed)
 {
+#if E9K_ENABLE_REPACK
+    if (input_record_mode == 2 || input_record_injecting || !input_record_sessionActive) {
+#else
     if (input_record_mode != 1 || input_record_injecting || !input_record_out) {
+#endif
         return;
     }
+#if E9K_ENABLE_REPACK
+    input_record_writeEvent("F %llu S %u %u %u %d\n",
+#else
     fprintf(input_record_out, "F %llu S %u %u %u %d\n",
+#endif
             (unsigned long long)frame,
             keycode,
             (unsigned)modifiers,
             (unsigned)repeat,
             pressed ? 1 : 0);
+#if !E9K_ENABLE_REPACK
     fflush(input_record_out);
+#endif
 }
 
 
@@ -646,32 +951,52 @@ input_record_recordUiEvent(uint64_t frame, const SDL_Event *ev)
 void
 input_record_recordCoreMouseMotion(uint64_t frame, int port, int dx, int dy)
 {
+#if E9K_ENABLE_REPACK
+    if (input_record_mode == 2 || input_record_injecting || !input_record_sessionActive) {
+#else
     if (input_record_mode != 1 || input_record_injecting || !input_record_out) {
+#endif
         return;
     }
     if (dx == 0 && dy == 0) {
         return;
     }
+#if E9K_ENABLE_REPACK
+    input_record_writeEvent("F %llu m %d %d %d\n",
+#else
     fprintf(input_record_out, "F %llu m %d %d %d\n",
+#endif
             (unsigned long long)frame,
             port,
             dx,
             dy);
+#if !E9K_ENABLE_REPACK
     fflush(input_record_out);
+#endif
 }
 
 void
 input_record_recordCoreMouseButton(uint64_t frame, int port, unsigned id, int pressed)
 {
+#if E9K_ENABLE_REPACK
+    if (input_record_mode == 2 || input_record_injecting || !input_record_sessionActive) {
+#else
     if (input_record_mode != 1 || input_record_injecting || !input_record_out) {
+#endif
         return;
     }
+#if E9K_ENABLE_REPACK
+    input_record_writeEvent("F %llu b %d %u %d\n",
+#else
     fprintf(input_record_out, "F %llu b %d %u %d\n",
+#endif
             (unsigned long long)frame,
             port,
             id,
             pressed ? 1 : 0);
+#if !E9K_ENABLE_REPACK
     fflush(input_record_out);
+#endif
 }
 
 void
@@ -695,7 +1020,28 @@ input_record_applyFrame(uint64_t frame)
     if (input_record_mode != 2) {
         return;
     }
+#if E9K_ENABLE_REPACK
+    if (input_record_repackPlayback) {
+        unsigned segment;
+        uint64_t relative;
+        if (!input_record_repackGetPosition(frame, &segment, &relative)) {
+            return;
+        }
+        frame = relative;
+        while (input_record_eventIndexCore < input_record_eventCount &&
+               input_record_events[input_record_eventIndexCore].segment < segment) {
+            input_record_eventIndexCore++;
+        }
+        if (input_record_eventIndexCore >= input_record_eventCount ||
+            input_record_events[input_record_eventIndexCore].segment != segment) {
+            return;
+        }
+    }
+#endif
     while (input_record_eventIndexCore < input_record_eventCount &&
+#if E9K_ENABLE_REPACK
+           (!input_record_repackPlayback || input_record_events[input_record_eventIndexCore].segment == input_record_repackSegment) &&
+#endif
            input_record_events[input_record_eventIndexCore].frame < frame) {
         input_record_eventIndexCore++;
     }
@@ -705,6 +1051,11 @@ input_record_applyFrame(uint64_t frame)
     input_record_injecting = 1;
     while (input_record_eventIndexCore < input_record_eventCount) {
         const input_record_event_t *ev = &input_record_events[input_record_eventIndexCore];
+#if E9K_ENABLE_REPACK
+        if (input_record_repackPlayback && ev->segment != input_record_repackSegment) {
+            break;
+        }
+#endif
         if (ev->frame != frame) {
             break;
         }
@@ -712,6 +1063,10 @@ input_record_applyFrame(uint64_t frame)
             libretro_host_setJoypadState(ev->port, ev->id, ev->pressed);
         } else if (ev->type == INPUT_RECORD_KEY) {
             libretro_host_sendKeyEvent(ev->keycode, ev->character, ev->modifiers, ev->pressed);
+#if E9K_ENABLE_REPACK
+        } else if (ev->type == INPUT_RECORD_REPACK_STATE) {
+            libretro_host_clearRepackInputs();
+#endif
         } else if (ev->type == INPUT_RECORD_CLEAR) {
             libretro_host_clearJoypadState();
         } else if (ev->type == INPUT_RECORD_UIKEY) {
@@ -729,6 +1084,11 @@ input_record_applyFrame(uint64_t frame)
 void
 input_record_applyUiFrame(uint64_t frame)
 {
+#if E9K_ENABLE_REPACK
+    if (input_record_repackPlayback) {
+        return;
+    }
+#endif
     if (input_record_mode != 2 && input_record_uiEventMode != 2) {
         return;
     }
@@ -831,3 +1191,19 @@ input_record_applyUiFrame(uint64_t frame)
     }
     input_record_injecting = 0;
 }
+#if E9K_ENABLE_REPACK
+
+void
+input_record_stopPlayback(void)
+{
+    if (input_record_mode == 2) {
+        input_record_mode = 0;
+    }
+    if (input_record_uiEventMode == 2) {
+        input_record_uiEventMode = 0;
+    }
+    input_record_uiQueueCount = 0;
+    input_record_uiQueueHead = 0;
+    input_record_useUiEventQueue = 0;
+}
+#endif

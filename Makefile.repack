@@ -1,0 +1,140 @@
+# Run from the repository root: make release-repack (or make -f Makefile.repack).
+# macOS and the Windows cross compiler are required. Outputs are kept separate
+# from the normal debugger build, including its sanitizer-enabled macOS objects.
+.DEFAULT_GOAL := release-repack
+JOBS ?= -j12
+MINGW_CC ?= x86_64-w64-mingw32-gcc
+REPACK_RELEASE_DIR ?= e9k-debugger/releases
+REPACK_PACKAGE_NAME ?= e9k-debugger
+REPACK_ARCHIVE_NAME ?= e9k-debugger-repack
+REPACK_RELEASE_MINOR_FILE ?= repack/release_minor.txt
+REPACK_KICKSTART_DIR ?= e9k-debugger/system
+REPACK_W64_DLL_DIR ?= e9k-debugger/dist/e9kd
+REPACK_SYSTEM_DIR := e9k-debugger/build-repack/system
+REPACK_W64_DLLS = libfreetype-6.dll libpng16-16.dll libreadline8.dll libssp-0.dll libtermcap-0.dll libwinpthread-1.dll SDL2_image.dll SDL2_ttf.dll SDL2.dll zlib1.dll
+REPACK_CORES = ami9000 geo9000 mega9000
+REPACK_TOOLS = v-hunk-addr2line v-hunk-objdump z80_srcmap
+
+.PHONY: release-repack repack-check repack-build repack-package
+
+release-repack: repack-build
+	$(MAKE) -f Makefile.repack repack-package
+
+repack-check:
+	@test "$$(uname -s)" = Darwin || { echo "release-repack requires macOS to build the Mac executables and cores"; exit 1; }
+	@command -v $(MINGW_CC) >/dev/null
+	@for tool in python3 zip otool install_name_tool codesign; do command -v "$$tool" >/dev/null || exit 1; done
+	@test -f mega9000/Makefile.libretro || { echo "Missing mega9000 checkout; run make mega9000-support"; exit 1; }
+
+repack-build: repack-check
+	$(MAKE) $(JOBS) -C ami9000 platform=osx E9K_ENABLE_REPACK=1 SYSTEM_DIR="$(abspath $(REPACK_SYSTEM_DIR))"
+	$(MAKE) $(JOBS) -C ami9000 platform=win CC=$(MINGW_CC) E9K_ENABLE_REPACK=1 SYSTEM_DIR="$(abspath $(REPACK_SYSTEM_DIR))"
+	$(MAKE) $(JOBS) -C geo9000/libretro platform=osx
+	$(MAKE) $(JOBS) -C geo9000/libretro platform=win64 CC=$(MINGW_CC)
+	$(MAKE) $(JOBS) -C mega9000 -f Makefile.libretro platform=osx
+	$(MAKE) $(JOBS) -C mega9000 -f Makefile.libretro platform=win64 CC=$(MINGW_CC)
+	$(MAKE) $(JOBS) -C e9k-debugger all E9K_ENABLE_REPACK=1 BUILD_DIR=build-repack TARGET=build-repack/e9k-debugger DEBUG_FLAGS= SANITIZER_LIBS=
+	$(MAKE) $(JOBS) -C e9k-debugger w64 E9K_ENABLE_REPACK=1 W64_CC=$(MINGW_CC) W64_BUILD_DIR=build-w64-repack W64_TARGET=build-w64-repack/e9k-debugger.exe W64_ADDITIONAL_TARGET=build-w64-repack/e9k-debugger-dist.exe
+	$(MAKE) $(JOBS) -C tools/amiga/v-hunk
+	$(MAKE) $(JOBS) -C tools/amiga/v-hunk w64 CC=$(MINGW_CC)
+	$(MAKE) $(JOBS) -C tools/z80_srcmap
+	$(MAKE) $(JOBS) -C tools/z80_srcmap w64 W64_CC=$(MINGW_CC)
+	$(MAKE) $(JOBS) -C tools/amiga/load9000
+
+# Bundle the complete non-system dylib dependency tree and rewrite load paths
+# in the staged copies only. Re-sign modified Mach-O files for Apple Silicon.
+define REPACK_BUNDLE_MAC
+import os, pathlib, shutil, subprocess, sys
+root = pathlib.Path(sys.argv[1]).resolve()
+lib = root / "lib"
+lib.mkdir()
+def output(*args):
+    return subprocess.check_output(args, text=True)
+def run(*args):
+    subprocess.run(args, check=True)
+queue = [(root / "e9k-debugger", pathlib.Path("e9k-debugger/build-repack/e9k-debugger").resolve())]
+for staged in (root / "system").iterdir():
+    if staged.suffix == ".dylib" or staged.name in "$(REPACK_TOOLS)".split():
+        source_dir = "$(REPACK_SYSTEM_DIR)" if staged.name == "ami9000.dylib" else "e9k-debugger/system"
+        queue.append((staged, pathlib.Path(source_dir, staged.name).resolve()))
+copied = {}
+for staged, source in queue:
+    lines = output("otool", "-L", str(source)).splitlines()[1:]
+    ids = output("otool", "-D", str(source)).splitlines()[1:] if staged.suffix == ".dylib" else []
+    loads = output("otool", "-l", str(source)).splitlines()
+    rpaths = [loads[i + 2].strip().split("path ", 1)[1].split(" (offset", 1)[0] for i, line in enumerate(loads) if line.strip() == "cmd LC_RPATH"]
+    def expand(path):
+        return path.replace("@loader_path", str(source.parent)).replace("@executable_path", str(queue[0][1].parent))
+    for line in lines:
+        dep = line.strip().split(" (compatibility version", 1)[0]
+        if dep in ids or dep.startswith(("/usr/lib/", "/System/Library/")):
+            continue
+        candidates = [pathlib.Path(expand(dep))]
+        if dep.startswith("@rpath/"):
+            candidates = [pathlib.Path(expand(p)) / dep[len("@rpath/"):] for p in rpaths]
+        resolved = next((p.resolve() for p in candidates if p.is_file()), None)
+        if resolved is None:
+            raise SystemExit(f"Cannot resolve macOS dependency {dep} from {source}")
+        name = pathlib.Path(dep).name
+        if name in copied and copied[name] != resolved:
+            raise SystemExit(f"Conflicting macOS libraries named {name}")
+        if name not in copied:
+            copied[name] = resolved
+            dest = lib / name
+            shutil.copy2(resolved, dest)
+            dest.chmod(dest.stat().st_mode | 0o200)
+            queue.append((dest, resolved))
+        load_path = "@loader_path/" + os.path.relpath(lib / name, staged.parent)
+        run("install_name_tool", "-change", dep, load_path, str(staged))
+    if staged.suffix == ".dylib":
+        run("install_name_tool", "-id", "@executable_path/" + str(staged.relative_to(root)), str(staged))
+    run("codesign", "--force", "--sign", "-", str(staged))
+endef
+export REPACK_BUNDLE_MAC
+
+# Kept separately callable to inspect/repackage an already completed build.
+# Build a fresh zip in a temporary directory so old archive entries cannot leak.
+repack-package: repack-check
+	@set -eu; \
+	current_minor=$$(cat "$(REPACK_RELEASE_MINOR_FILE)"); \
+	case "$$current_minor" in ''|*[!0-9]*) echo "Invalid repack release number: $$current_minor"; exit 1 ;; esac; \
+	next_minor=$$(expr "$$current_minor" + 1); \
+	zip_name="$(REPACK_ARCHIVE_NAME)-v0.$$next_minor-w64.zip"; \
+	mkdir -p "$(REPACK_RELEASE_DIR)"; \
+	temp_dir=$$(mktemp -d "$(REPACK_RELEASE_DIR)/tmp.repack.XXXXXX"); \
+	trap 'rm -rf "$$temp_dir"' EXIT; \
+	trap 'exit 1' INT TERM; \
+	package_dir="$$temp_dir/$(REPACK_PACKAGE_NAME)"; \
+	mkdir -p "$$package_dir/system" "$$package_dir/saves" "$$package_dir/tools"; \
+	: > "$$package_dir/saves/.saves"; \
+	cp e9k-debugger/build-repack/e9k-debugger "$$package_dir/"; \
+	cp e9k-debugger/build-w64-repack/e9k-debugger.exe "$$package_dir/"; \
+	for file in $(REPACK_W64_DLLS); do cp "$(REPACK_W64_DLL_DIR)/$$file" "$$package_dir/"; done; \
+	for core in $(REPACK_CORES); do \
+		core_dir=e9k-debugger/system; \
+		if [ "$$core" = ami9000 ]; then core_dir="$(REPACK_SYSTEM_DIR)"; fi; \
+		cp "$$core_dir/$$core.dll" "$$core_dir/$$core.dylib" "$$package_dir/system/"; \
+	done; \
+	for tool in $(REPACK_TOOLS); do \
+		cp "e9k-debugger/system/$$tool" "e9k-debugger/system/$$tool.exe" "$$package_dir/system/"; \
+	done; \
+	cp tools/amiga/load9000/load9000 tools/amiga/load9000/load9013 "$$package_dir/system/"; \
+	kick_count=0; \
+	for file in "$(REPACK_KICKSTART_DIR)"/*; do \
+		case "$${file##*/}" in \
+			*[Kk][Ii][Cc][Kk]*) if [ -f "$$file" ]; then cp "$$file" "$$package_dir/system/"; kick_count=$$((kick_count + 1)); fi ;; \
+		esac; \
+	done; \
+	[ "$$kick_count" -gt 0 ] || { echo "No Kickstart files found in $(REPACK_KICKSTART_DIR)"; exit 1; }; \
+	cp -R e9k-debugger/assets "$$package_dir/assets"; \
+	find "$$package_dir/assets" -type f ! \( -iname '*.png' -o -iname '*.ttf' -o -iname '*.ico' -o -name 'release_minor.txt' \) -delete; \
+	printf '%s\n' "$$next_minor" > "$$package_dir/assets/release_minor.txt"; \
+	cp -R e9k-debugger/tools/profileui "$$package_dir/tools/profileui"; \
+	cp README.md "$$package_dir/README.md"; \
+	cp repack/a1200.uae "$$package_dir/a1200.uae"; \
+	cp mega9000/COPYING "$$package_dir/system/mega9000-COPYING"; \
+	python3 -c "$$REPACK_BUNDLE_MAC" "$$package_dir"; \
+	(cd "$$temp_dir" && zip -qr "release.zip" "$(REPACK_PACKAGE_NAME)"); \
+	mv "$$temp_dir/release.zip" "$(REPACK_RELEASE_DIR)/$$zip_name"; \
+	printf '%s\n' "$$next_minor" > "$(REPACK_RELEASE_MINOR_FILE)"; \
+	echo "Created $(REPACK_RELEASE_DIR)/$$zip_name"

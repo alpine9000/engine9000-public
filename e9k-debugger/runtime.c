@@ -12,6 +12,9 @@
 
 #include "aux_window.h"
 #include "runtime.h"
+#if E9K_ENABLE_REPACK
+#include "repack.h"
+#endif
 #include "ui.h"
 #include "debug.h"
 #include "e9ui.h"
@@ -268,7 +271,27 @@ void
 runtime_runLoop(void)
 {
     SDL_StartTextInput();
+#if E9K_ENABLE_REPACK
+    int replayPaused = 0;
+#endif
     while (1) {
+#if E9K_ENABLE_REPACK
+        if (repack_replayFailed()) {
+            break;
+        }
+        if (!replayPaused && repack_replayFinished()) {
+            replayPaused = 1;
+            libretro_host_debugPause();
+            machine_setRunning(&debugger.machine, 0);
+            debugger_clearFrameStep();
+            input_record_stopPlayback();
+            ui_refreshOnPause();
+            runtime_resetFrameTiming();
+            e9ui_showTransientMessage("REPLAY COMPLETE - PAUSED FOR INSPECTION");
+            printf("repack: playback paused at frame %llu\n", (unsigned long long)input_record_getSessionFrame(debugger.frameCounter));
+            fflush(stdout);
+        }
+#endif
         if (e9ui->transition.inTransition < 0) {
             e9ui->transition.inTransition += 5;
             if (e9ui->transition.inTransition > 0) {
@@ -389,6 +412,11 @@ runtime_runLoop(void)
                             for (int frameIndex = 0; frameIndex < mult; ++frameIndex) {
                                 input_record_applyFrame(debugger.frameCounter + 1);
                                 runtime_executeFrame(DEBUGGER_RUNMODE_CAPTURE, 0);
+#if E9K_ENABLE_REPACK
+                                if (!replayPaused && repack_replayFinished()) {
+                                    break;
+                                }
+#endif
                             }
                         } else {
                             double fps = libretro_host_getTimingFps();

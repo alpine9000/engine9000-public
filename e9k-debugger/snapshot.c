@@ -15,6 +15,9 @@
 
 #include "snapshot.h"
 #include "debugger.h"
+#if E9K_ENABLE_REPACK
+#include "repack.h"
+#endif
 #include "libretro_host.h"
 #include "state_buffer.h"
 
@@ -132,7 +135,11 @@ snapshot_computeRomChecksum(uint64_t *outChecksum)
         return 0;
     }
     *outChecksum = 0;
+#if E9K_ENABLE_REPACK
+    const char *romPath = repack_isReplay() ? repack_originalUaePath() : snapshot_snapshotRomPath();
+#else
     const char *romPath = snapshot_snapshotRomPath();
+#endif
     if (!romPath || !snapshot_pathExistsFile(romPath)) {
         return 0;
     }

@@ -18,6 +18,8 @@ geolith_libretro.dylib
 saves
 roms
 build-w64
+/build-repack/
+/build-w64-repack/
 e9k-debugger.exe
 wine/geolith_libretro.dll
 dist

@@ -14,6 +14,15 @@
 #include <stdint.h>
 
 #include "libretro.h"
+
+#if E9K_ENABLE_REPACK
+void
+libretro_host_clearRepackInputs(void);
+void
+libretro_host_recordRepackInputs(uint64_t frame);
+bool
+libretro_host_amiga_setRepackReadyCallback(void (*cb)(void));
+#endif
 #include "e9k-geo.h"
 #include "e9k-mega.h"
 #include "e9k-lib.h"
@@ -238,6 +247,9 @@ libretro_host_debugReadCycleCount(void);
 
 bool
 libretro_host_debugSetCheckpointEnabled(int enabled);
+
+bool
+libretro_host_debugSetFrameTimingEnabled(int enabled);
 
 bool
 libretro_host_debugGetCheckpointEnabled(int *outEnabled);

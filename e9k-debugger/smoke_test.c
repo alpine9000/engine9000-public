@@ -38,6 +38,7 @@ static int smoke_test_onPresentMode = 0;
 static int smoke_test_presentFailed = 0;
 static int smoke_test_skipMetadataAnnounced = 0;
 static smoke_present_t smoke_test_presentState;
+static void (*smoke_test_capturePendingCallback)(int pending);
 static uint64_t smoke_test_presentFrames = 0;
 static uint64_t smoke_test_presentExpected = 0;
 static FILE *smoke_test_presentIndex = NULL;
@@ -395,6 +396,12 @@ smoke_test_presentUnavailable(void)
 }
 
 void
+smoke_test_setCapturePendingCallback(void (*callback)(int pending))
+{
+    smoke_test_capturePendingCallback = callback;
+}
+
+void
 smoke_test_onPresent(uint64_t frame, int skipNextVideo, unsigned flags)
 {
     if (!smoke_test_onPresentMode || !smoke_test_enabled || !smoke_test_captureEnabled) {
@@ -403,6 +410,8 @@ smoke_test_onPresent(uint64_t frame, int skipNextVideo, unsigned flags)
     if (!smoke_present_mark(&smoke_test_presentState, frame, skipNextVideo, flags)) {
         debug_error("smoke-on-present: multiple presentations before a full scanout");
         smoke_test_presentFailed = 1;
+    } else if (smoke_test_capturePendingCallback && smoke_test_presentState.count == 1) {
+        smoke_test_capturePendingCallback(1);
     }
 }
 
@@ -468,6 +477,7 @@ smoke_test_shutdown(void)
         fclose(smoke_test_presentIndex);
         smoke_test_presentIndex = NULL;
     }
+    smoke_test_capturePendingCallback = NULL;
     smoke_test_onPresentMode = 0;
     smoke_test_presentFailed = 0;
     smoke_test_skipMetadataAnnounced = 0;
@@ -565,6 +575,9 @@ smoke_test_setCaptureEnabled(int enabled, uint64_t frame)
                 printf("smoke-test: skipped presentation near #%llu (pause)\n",
                        (unsigned long long)smoke_test_presentFrames);
             }
+        }
+        if (smoke_test_capturePendingCallback && smoke_test_presentState.count) {
+            smoke_test_capturePendingCallback(0);
         }
         smoke_present_reset(&smoke_test_presentState);
     }
@@ -999,6 +1012,11 @@ smoke_test_captureFrame(uint64_t frame, int videoAvailable)
             return 1;
         }
         return 0;
+    }
+    /* The guest runs again only after the compare or recording has consumed these pixels. */
+    if (smoke_test_onPresentMode && smoke_test_capturePendingCallback &&
+        !smoke_test_presentState.count) {
+        smoke_test_capturePendingCallback(0);
     }
     if (smoke_test_mode == SMOKE_TEST_MODE_COMPARE) {
         return smoke_test_compareFrame(frame, data, width, height, pitch);

@@ -1705,6 +1705,11 @@ wchar_t * tinyfd_saveFileDialogW(
 		if (aNumOfFilterPatterns > 0)
 		{
 						ldefExt = aFilterPatterns[0];
+#if E9K_ENABLE_REPACK
+                        if (!wcscmp(ldefExt, L"*.zip")) {
+                            ldefExt = L"zip";
+                        }
+#endif
 
 				if (aSingleFilterDescription && wcslen(aSingleFilterDescription))
 				{

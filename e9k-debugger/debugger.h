@@ -138,6 +138,7 @@ typedef struct e9k_debugger {
     int smokeTestNoAudio;
     int smokeTestNoInput;
     int profileStartOnWrite;
+    int frameTiming;
     uint32_t debugArgs[10];
     int debugArgCount;
     int cliWindowOverride;
@@ -360,3 +361,8 @@ debugger_applyStateWrapBases(const struct state_wrap_info *info);
 
 void
 debugger_onAddBreakpointFromCore(uint32_t addr);
+#if E9K_ENABLE_REPACK
+
+int
+debugger_platform_makeTempDir(char *out, size_t cap);
+#endif

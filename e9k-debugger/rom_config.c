@@ -17,6 +17,9 @@
 #include "alloc.h"
 #include "breakpoints.h"
 #include "debugger.h"
+#if E9K_ENABLE_REPACK
+#include "repack.h"
+#endif
 #include "debugger_input_bindings.h"
 #include "json.h"
 #include "libretro_host.h"
@@ -520,6 +523,11 @@ rom_config_hashFNV1a(uint64_t hash, const uint8_t *data, size_t len)
 static int
 rom_config_computeRomChecksum(const char *romPath, uint64_t *outChecksum)
 {
+#if E9K_ENABLE_REPACK
+    if (repack_isReplay()) {
+        romPath = repack_originalUaePath();
+    }
+#endif
     if (!outChecksum) {
         return 0;
     }

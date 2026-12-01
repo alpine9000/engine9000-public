@@ -83,3 +83,32 @@ input_record_applyFrame(uint64_t frame);
 
 void
 input_record_applyUiFrame(uint64_t frame);
+#if E9K_ENABLE_REPACK
+
+int
+input_record_getSessionData(const char **data, size_t *size);
+
+void
+input_record_restartSession(uint64_t frame);
+
+uint64_t
+input_record_getSessionFrame(uint64_t frame);
+
+int
+input_record_repackIsPlayback(void);
+
+int
+input_record_repackGetPosition(uint64_t frame, unsigned *segment, uint64_t *segmentFrame);
+
+int
+input_record_repackGameReady(uint64_t frame);
+
+void
+input_record_repackLoadState(int enabled, uint64_t frame);
+
+void
+input_record_captureSessionInputs(void);
+
+void
+input_record_stopPlayback(void);
+#endif

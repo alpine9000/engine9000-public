@@ -32,7 +32,8 @@ SOURCES_C += \
 
 ifneq ($(E9K_HACK_DEBUGGER_HOST),0)
 SOURCES_C += \
-	$(LIBRETRO)/e9k_debug.c
+	$(LIBRETRO)/e9k_debug.c \
+	$(LIBRETRO)/e9k_frame_timing.c
 endif
 
 SOURCES_C += \

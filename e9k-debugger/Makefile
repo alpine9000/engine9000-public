@@ -6,6 +6,10 @@ E9K_ENABLE_AMIGA ?= 1
 E9K_ENABLE_NEOGEO ?= 1
 E9K_ENABLE_MEGADRIVE ?= 1
 E9K_ENABLE_GL_COMPOSITE ?= 1
+E9K_ENABLE_REPACK ?= 0
+ifeq ($(E9K_ENABLE_REPACK),1)
+REPACK_CFLAGS = -DE9K_ENABLE_REPACK=1
+endif
 
 UNAME_S := $(shell uname -s)
 MINGW_HOME ?= /usr/local/mingw
@@ -37,7 +41,7 @@ DEBUG_FLAGS += -fsanitize=address,undefined
 SANITIZER_LIBS += -fsanitize=address,undefined
 CFLAGS += 
 endif
-CFLAGS += $(DEBUG_FLAGS) -Wall -Wextra -std=c99 -MMD -MP -Werror -pthread
+CFLAGS += $(REPACK_CFLAGS) $(DEBUG_FLAGS) -Wall -Wextra -std=c99 -MMD -MP -Werror -pthread
 CFLAGS += -O2 $(LTO_FLAGS)
 ifeq ($(UNAME_S),Linux)
 CFLAGS += -D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE
@@ -82,7 +86,7 @@ RELEASE_SYSTEM_FILES = v-hunk-addr2line.exe v-hunk-objdump.exe z80_srcmap.exe am
 RELEASE_LOAD9000_DIR = ../tools/amiga/load9000
 RELEASE_LOAD9000_SRCS = $(RELEASE_LOAD9000_DIR)/main.c $(RELEASE_LOAD9000_DIR)/main13.c $(RELEASE_LOAD9000_DIR)/lib9000.c $(RELEASE_LOAD9000_DIR)/lib9000.h $(RELEASE_LOAD9000_DIR)/hunk.c $(RELEASE_LOAD9000_DIR)/hunk.h $(RELEASE_LOAD9000_DIR)/debug9000.c $(RELEASE_LOAD9000_DIR)/debug9000.h $(RELEASE_LOAD9000_DIR)/startup.c $(RELEASE_LOAD9000_DIR)/Makefile
 RELEASE_LOAD9000_FILES = $(RELEASE_LOAD9000_DIR)/load9000 $(RELEASE_LOAD9000_DIR)/load9013
-W64_CFLAGS = $(LTO_FLAGS) -O2 -Wall -Wextra -std=c99 -MMD -MP
+W64_CFLAGS = $(REPACK_CFLAGS) $(LTO_FLAGS) -O2 -Wall -Wextra -std=c99 -MMD -MP
 W64_CFLAGS += $(BASE_INCLUDES)
 W64_CFLAGS +=  -D_THREAD_SAFE
 W64_CFLAGS += -DE9K_ENABLE_AMIGA=$(E9K_ENABLE_AMIGA)
@@ -126,6 +130,10 @@ PLATFORM_W64_SRCS = platform/w64/addr2line.c platform/w64/analyse.c platform/w64
 PLATFORM_MACOS_SRCS = platform/macos/clipboard.m platform/macos/tinyfiledialogs.m
 
 SRCS = main.c source_pane.c source_pane_symbols.c source_pane_fileline.c source_pane_source_view.c source_pane_asm_view.c source_z80.c source.c hunk_fileline_cache.c dasm.c dasm_geo.c dasm_ami.c elfutil.c symbol_text_map.c analyse.c console_cmd.c console_cmd_base.c console_cmd_break.c console_cmd_cls.c console_cmd_continue.c console_cmd_diff.c console_cmd_finish.c console_cmd_loop.c console_cmd_next.c console_cmd_print.c console_cmd_protect.c console_cmd_step.c console_cmd_stepi.c console_cmd_symbols.c console_cmd_train.c console_cmd_transition.c console_cmd_watch.c console_cmd_write.c print_eval.c print_debuginfo_readelf.c print_debuginfo_readelf_frames.c print_debuginfo_objdump_stabs.c prompt.c console.c registers.c memory.c stack.c breakpoints.c trainer.c linebuf.c debug_font.c debug.c machine.c base_map.c profile.c profile_list.c profile_hotspot.c profile_checkpoints.c input_record.c hotkeys.c smoke_test.c smoke_prefetch.c smoke_present.c ui_test.c snapshot.c rom_config.c romset.c romset_crypto.c settings.c target.c core_options.c core_config.c debugger_input_bindings.c cli.c runtime.c config.c ui.c debugger.c help.c emu.c system_badge.c libretro_host.c libretro_host_amiga.c libretro_host_neogeo.c libretro_host_megadrive.c clipboard.c state_wrap.c state_buffer.c tinyfiledialogs.c transition.c transition_doom.c transition_slide.c transition_explode.c transition_flip.c transition_rbar.c crt.c shader_ui.c memory_track_ui.c aux_window.c shader_base.c shader_advanced.c shader_bloom.c train.c protect.c status_bar.c hex_convert.c hex_byte_color.c inline_edit_pause.c
+ifeq ($(E9K_ENABLE_REPACK),1)
+SRCS += repack.c
+endif
+
 ifeq ($(E9K_ENABLE_AMIGA),1)
 SRCS += source_cpr.c settings_amiga.c amiga_uae_options.c amiga_custom_regs.c amiga_custom_regs_tooltip.c emu_ami.c amiga_blittervis.c amiga_custom_ui.c amiga_custom_ui_common.c amiga_custom_ui_blitter.c amiga_custom_ui_copper.c amiga_custom_ui_dma.c amiga_custom_ui_sprite.c amiga_custom_ui_bitplane.c amiga_custom_ui_bplptr.c amiga_custom_ui_audio.c amiga_custom_log.c amiga_custom.c amiga_memview.c amiga_memsave.c amiga_blit_info.c target_amiga.c
 else
@@ -181,6 +189,19 @@ W64_DEPS = $(W64_OBJS:.o=.d)
 
 all: $(TARGET)
 
+$(BUILD_DIR)/repack-config-$(E9K_ENABLE_REPACK):
+	@mkdir -p $(BUILD_DIR)
+	@rm -f $(BUILD_DIR)/repack-config-*
+	@touch $@
+
+$(W64_BUILD_DIR)/repack-config-$(E9K_ENABLE_REPACK):
+	@mkdir -p $(W64_BUILD_DIR)
+	@rm -f $(W64_BUILD_DIR)/repack-config-*
+	@touch $@
+
+$(OBJS): $(BUILD_DIR)/repack-config-$(E9K_ENABLE_REPACK)
+$(W64_OBJS): $(W64_BUILD_DIR)/repack-config-$(E9K_ENABLE_REPACK)
+
 $(TARGET): $(OBJS)
 	$(CC) $(CFLAGS) -o $@ $(OBJS) $(LIBS)
 
@@ -202,7 +223,7 @@ release-w64: w64
 $(RELEASE_LOAD9000_FILES): $(RELEASE_LOAD9000_SRCS)
 	@$(MAKE) -C $(RELEASE_LOAD9000_DIR)
 
-release-w64-package: $(RELEASE_LOAD9000_FILES)
+release-w64-package: w64 $(RELEASE_LOAD9000_FILES)
 	@mkdir -p $(RELEASE_DIR)
 	@temp_dir=`mktemp -d "$(RELEASE_DIR)/tmp.release.XXXXXX"`; \
 	if [ ! -d "$$temp_dir" ]; then \
@@ -423,3 +444,34 @@ test-smokeprefetch:
 	@mkdir -p build
 	$(CC) -std=c99 -O2 -Wall -Wextra -Werror $(DEBUG_FLAGS) -D_POSIX_C_SOURCE=200809L -D_DARWIN_C_SOURCE -I. $(PKG_CFLAGS) smoke_prefetch.c tests/smoke_prefetch_test.c -o build/smoke_prefetch_test $(PKG_LIBS)
 	./build/smoke_prefetch_test
+
+ifeq ($(E9K_ENABLE_REPACK),1)
+.PHONY: test-repack
+test-repack: $(OBJS)
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/repack_test tests/repack_test.c $(filter-out $(BUILD_DIR)/main.o,$(OBJS)) $(LIBS)
+	python3 -c 'import tempfile, subprocess; d = tempfile.TemporaryDirectory(prefix="e9k-repack-test-"); subprocess.run(["./build/repack_test", d.name], check=True)'
+
+$(W64_BUILD_DIR)/repack_test.exe: tests/repack_test.c $(W64_OBJS)
+	$(W64_CC) $(W64_CFLAGS) -o $@ tests/repack_test.c $(filter-out $(W64_BUILD_DIR)/main.o,$(W64_OBJS)) $(W64_LIBS)
+
+$(BUILD_DIR)/repack_core_test: tests/repack_core_test.c $(OBJS)
+	$(CC) $(CFLAGS) -o $@ tests/repack_core_test.c $(filter-out $(BUILD_DIR)/main.o,$(OBJS)) $(LIBS)
+
+$(W64_BUILD_DIR)/repack_core_test.exe: tests/repack_core_test.c $(W64_OBJS)
+	$(W64_CC) $(W64_CFLAGS) -o $@ tests/repack_core_test.c $(filter-out $(W64_BUILD_DIR)/main.o,$(W64_OBJS)) $(W64_LIBS)
+
+.PHONY: test-repack-time
+test-repack-time:
+	@mkdir -p build
+	$(CC) -std=c99 -O2 -Wall -Wextra $(DEBUG_FLAGS) $(REPACK_CFLAGS) tests/repack_time_test.c -o build/repack_time_test
+	UBSAN_OPTIONS=halt_on_error=1 ./build/repack_time_test
+
+.PHONY: test-repack-cli
+test-repack-cli: $(TARGET)
+	python3 tests/repack_cli_test.py
+else
+.PHONY: test-repack test-repack-time test-repack-cli
+test-repack test-repack-time test-repack-cli:
+	@echo "Repack tests require E9K_ENABLE_REPACK=1"
+	@exit 1
+endif

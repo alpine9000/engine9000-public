@@ -31,6 +31,7 @@
 #if E9K_HACK_DEBUGGER_RUNTIME
 #include "e9k_debug.h"
 #endif
+#include "e9k_frame_timing.h"
 
 #ifndef E9K_HACK_BLITTER_CONTROL
 #define E9K_HACK_BLITTER_CONTROL 0
@@ -550,6 +551,7 @@ static void blitter_end(void)
 
 static void blitter_done_all(int hpos)
 {
+	e9k_frame_timing_blitDone();
 	blt_info.blit_main = 0;
 	blt_info.blit_finald = 0;
 	if (m68k_interrupt_delay && hpos >= 0) {
@@ -566,6 +568,7 @@ static void blitter_done_all(int hpos)
 
 static void blitter_done_except_d(int hpos)
 {
+	e9k_frame_timing_blitDone();
 	blt_info.blit_main = 0;
 	if (m68k_interrupt_delay && hpos >= 0) {
 		blt_info.finishhpos = hpos;

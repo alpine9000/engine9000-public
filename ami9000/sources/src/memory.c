@@ -1248,6 +1248,9 @@ void e9k_debug_push_debug_base(uae_u32 section, uae_u32 base, uae_u32 size);
 void e9k_debug_add_breakpoint_fromPeripheral(uae_u32 addr);
 void e9k_debug_exit_fromPeripheral(void);
 void e9k_debug_smoke_control_fromPeripheral(int enabled);
+#if E9K_ENABLE_REPACK
+void e9k_debug_repackReady(void);
+#endif
 void e9k_debug_present_fromPeripheral(unsigned flags);
 void e9k_debug_profile_start_fromPeripheral(void);
 #if E9K_HACK_CHECKPOINTS
@@ -1374,6 +1377,14 @@ ami_dbg_exit_write_word(uaecptr addr24, uae_u32 value)
 static int
 ami_dbg_start_write(uaecptr addr24, uae_u32 value)
 {
+#if E9K_ENABLE_REPACK
+    if (addr24 >= 0x00FC0030u && addr24 <= 0x00FC0033u) {
+        if (value) {
+            e9k_debug_repackReady();
+        }
+        return 1;
+    }
+#endif
 	if (addr24 < AMI_DBG_START_ADDR || addr24 > (AMI_DBG_START_ADDR + 3u)) {
 		return 0;
 	}

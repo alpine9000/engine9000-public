@@ -299,6 +299,7 @@ typedef struct {
     e9k_debug_read_checkpoints_fn_t debugReadCheckpoints;
     e9k_debug_reset_checkpoints_fn_t debugResetCheckpoints;
     e9k_debug_set_checkpoint_enabled_fn_t debugSetCheckpointEnabled;
+    void (*debugSetFrameTimingEnabled)(int enabled);
     e9k_debug_get_checkpoint_enabled_fn_t debugGetCheckpointEnabled;
     e9k_debug_read_counters_fn_t debugReadCounters;
     e9k_debug_reset_counters_fn_t debugResetCounters;

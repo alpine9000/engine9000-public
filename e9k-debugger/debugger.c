@@ -14,6 +14,9 @@
 #include "e9ui.h"
 #include "libretro_host.h"
 #include "debugger.h"
+#if E9K_ENABLE_REPACK
+#include "repack.h"
+#endif
 #include "profile.h"
 #include "analyse.h"
 #include "linebuf.h"
@@ -842,6 +845,11 @@ debugger_main(int argc, char **argv)
     return 2;
   }
 
+#if E9K_ENABLE_REPACK
+  if (!repack_prepareReplay()) {
+    return 1;
+  }
+#endif
   if (!ui_test_prepareSessionConfig()) {
     return 1;
   }
@@ -905,7 +913,13 @@ debugger_main(int argc, char **argv)
     }
   }  
   debugger_libretroSelectConfig();
+#if E9K_ENABLE_REPACK
+  if (!repack_isReplay()) {
+    rom_config_loadSettingsForSelectedRom();
+  }
+#else
   rom_config_loadSettingsForSelectedRom();
+#endif
   cli_applyOverrides();
   debugger_libretroSelectConfig();
   rom_config_syncActiveFromCurrentSystem();
@@ -982,7 +996,21 @@ debugger_main(int argc, char **argv)
       machine_setRunning(&debugger.machine, 1);
     }
   }
+#if E9K_ENABLE_REPACK
+  if (repack_isReplay() && !debugger.libretro.enabled) {
+    debugger_cleanup();
+    input_record_shutdown();
+    return 1;
+  }
+  if (repack_isReplay()) {
+    libretro_host_debugResume();
+    machine_setRunning(&debugger.machine, 1);
+  } else {
+    transition_runIntro();
+  }
+#else
   transition_runIntro();
+#endif
   runtime_runLoop();
   int uiTestExit = ui_test_getExitCode();
   int smokeExit = smoke_test_getExitCode(&debugger);

@@ -3,7 +3,7 @@ JOBS= -j12
 MEGA9000_DIR=mega9000
 MEGA9000_MAKEFILE=$(MEGA9000_DIR)/Makefile.libretro
 PUBLIC_DIR=../engine9000-public
-PUBLIC_ROOT=Makefile README.md
+PUBLIC_ROOT=Makefile Makefile.repack README.md
 PUBLIC_MODULES=e9k-debugger geo9000 ami9000 mega9000
 PUBLIC_SHARED=e9k-lib tools e9ui
 HOST_OS := $(shell uname -s)
@@ -12,7 +12,7 @@ ifeq ($(HOST_OS),Darwin)
 LIBRETRO_PLATFORM := osx
 endif
 
-.PHONY: all w64 release-w64 clean test mega9000 mega9000-w64 mega9000-clean mega9000-support update-public
+.PHONY: all w64 release-w64 release-repack clean test mega9000 mega9000-w64 mega9000-clean mega9000-support update-public
 
 all:
 	$(MAKE) $(JOBS) -C ami9000 platform=$(LIBRETRO_PLATFORM)
@@ -37,6 +37,9 @@ w64:
 release-w64: w64
 	$(MAKE) $(JOBS) -C tools/amiga/load9000
 	$(MAKE) -C e9k-debugger release-w64-package
+
+release-repack:
+	$(MAKE) -f Makefile.repack release-repack JOBS="$(JOBS)" MINGW_CC="$(MINGW_CC)"
 
 clean:
 	$(MAKE) $(JOBS) -C ami9000 platform=win CC=$(MINGW_CC) clean
@@ -102,6 +105,9 @@ update-public:
 					--exclude='.git/' \
 					--exclude='.git' \
 					--exclude='build/' \
+					--exclude='/build-repack/' \
+					--exclude='/build-w64-repack/' \
+					--filter='H /repack.zip' \
 					"$$d/" "$(PUBLIC_DIR)/$$d/"; \
 			fi; \
 		else \

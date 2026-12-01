@@ -1878,6 +1878,7 @@ libretro_host_start(const char *corePath, const char *romPath,
     libretro_host.debugReadCheckpoints = (e9k_debug_read_checkpoints_fn_t)libretro_host_loadSymbol("e9k_debug_read_checkpoints");
     libretro_host.debugResetCheckpoints = (e9k_debug_reset_checkpoints_fn_t)libretro_host_loadSymbol("e9k_debug_reset_checkpoints");
     libretro_host.debugSetCheckpointEnabled = (e9k_debug_set_checkpoint_enabled_fn_t)libretro_host_loadSymbol("e9k_debug_set_checkpoint_enabled");
+    libretro_host.debugSetFrameTimingEnabled = (void (*)(int))libretro_host_loadSymbol("e9k_debug_set_frame_timing_enabled");
     libretro_host.debugGetCheckpointEnabled = (e9k_debug_get_checkpoint_enabled_fn_t)libretro_host_loadSymbol("e9k_debug_get_checkpoint_enabled");
     libretro_host.debugReadCounters = (e9k_debug_read_counters_fn_t)libretro_host_loadSymbol("e9k_debug_read_counters");
     libretro_host.debugResetCounters = (e9k_debug_reset_counters_fn_t)libretro_host_loadSymbol("e9k_debug_reset_counters");
@@ -2804,6 +2805,16 @@ libretro_host_debugSetCheckpointEnabled(int enabled)
 }
 
 bool
+libretro_host_debugSetFrameTimingEnabled(int enabled)
+{
+    if (!libretro_host.debugSetFrameTimingEnabled) {
+        return false;
+    }
+    libretro_host.debugSetFrameTimingEnabled(enabled);
+    return true;
+}
+
+bool
 libretro_host_debugGetCheckpointEnabled(int *out_enabled)
 {
     if (out_enabled) {
@@ -2918,6 +2929,44 @@ libretro_host_getStateData(const uint8_t **out_data, size_t *out_size)
     return true;
 }
 
+#if E9K_ENABLE_REPACK
+void
+libretro_host_clearRepackInputs(void)
+{
+    libretro_host_clearJoypadState();
+    libretro_host_clearMouseState();
+    for (unsigned key = 0; key < RETROK_LAST; ++key) {
+        if (libretro_host.keyboardState[key]) {
+            libretro_host_sendKeyEvent(key, 0, 0, 0);
+        }
+    }
+}
+
+void
+libretro_host_recordRepackInputs(uint64_t frame)
+{
+    for (unsigned port = 0; port < LIBRETRO_HOST_MAX_PORTS; ++port) {
+        for (unsigned id = 0; id < 32; ++id) {
+            if (libretro_host.inputMask[port] & (1u << id)) {
+                input_record_recordJoypad(frame, port, id, 1);
+            }
+            if (libretro_host.mouseButtonMask[port] & (1u << id)) {
+                input_record_recordCoreMouseButton(frame, (int)port, id, 1);
+            }
+        }
+        if (libretro_host.mousePendingX[port] || libretro_host.mousePendingY[port]) {
+            input_record_recordCoreMouseMotion(frame, (int)port,
+                                               libretro_host.mousePendingX[port], libretro_host.mousePendingY[port]);
+        }
+    }
+    for (unsigned key = 0; key < RETROK_LAST; ++key) {
+        if (libretro_host.keyboardState[key]) {
+            input_record_recordKey(frame, key, 0, 0, 1);
+        }
+    }
+}
+#endif
+
 bool
 libretro_host_resetCore(void)
 {
@@ -2925,6 +2974,10 @@ libretro_host_resetCore(void)
         return false;
     }
     libretro_host.reset();
+#if E9K_ENABLE_REPACK
+    input_record_restartSession(debugger.frameCounter);
+    input_record_captureSessionInputs();
+#endif
     if (libretro_host.debugResetKnownPcs) {
         libretro_host.debugResetKnownPcs();
     }

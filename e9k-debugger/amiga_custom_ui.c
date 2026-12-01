@@ -404,9 +404,16 @@ amiga_custom_ui_buildRoot(amiga_custom_ui_state_t *ui)
                                                                ui->paletteVisualiserEnabled,
                                                                amiga_custom_ui_bitplane_paletteVisualiserChanged,
                                                                ui);
-    ui->paletteVisualiserCheckbox = cbPaletteVisualiser;
     e9ui_checkbox_setLeftMargin(cbPaletteVisualiser, 12);
     e9ui_stack_addFixed(rightColumn, cbPaletteVisualiser);
+    e9ui_component_t *cbFullPalette = e9ui_checkbox_make("Show Full Palette",
+                                                         ui->fullPaletteEnabled,
+                                                         amiga_custom_ui_bitplane_fullPaletteChanged,
+                                                         ui);
+    ui->fullPaletteCheckbox = cbFullPalette;
+    e9ui_checkbox_setLeftMargin(cbFullPalette, 28);
+    amiga_custom_ui_common_setComponentDisabled(cbFullPalette, !ui->paletteVisualiserEnabled);
+    e9ui_stack_addFixed(rightColumn, cbFullPalette);
     e9ui_stack_addFixed(rightColumn, e9ui_vspacer_make(8));
 
     e9ui_component_t *cbSpriteVis = e9ui_checkbox_make("Sprite Visualiser",
@@ -788,7 +795,7 @@ amiga_custom_ui_init(void)
     ui->bplptrBlockAllCheckbox = NULL;
     ui->audiosCheckbox = NULL;
     ui->copperVisualiserCheckbox = NULL;
-    ui->paletteVisualiserCheckbox = NULL;
+    ui->fullPaletteCheckbox = NULL;
     ui->copperLimitCheckbox = NULL;
     ui->copperLimitStartRow = NULL;
     ui->copperLimitStartTextbox = NULL;
